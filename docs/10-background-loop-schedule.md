@@ -11,7 +11,7 @@
 # Claude 內部對 Bash 工具會帶 run_in_background: true
 # 之後查看輸出/管理,輸入:
 /tasks
-# (等同 /bashes)
+# (也可用平行別名 /bashes,兩者等效,/bashes 不是舊名)
 ```
 
 **使用情境大綱**
@@ -28,7 +28,7 @@
 ```
 /tasks
 
-# 或舊別名
+# 平行別名(等效,不是舊名):
 /bashes
 
 # 用自然語言請 Claude 收掉某個背景工作:
@@ -53,7 +53,8 @@
 
 每 30 秒檢查一次這個 PR 的 CI 狀態,狀態變了再通知我
 
-# Monitor 沿用 Bash 的權限規則;Bedrock/Vertex/Foundry 不支援
+# Monitor 沿用 Bash 的權限規則;需 Claude Code v2.1.98+
+# 不支援的情況:Bedrock/Vertex/Foundry;或設了 DISABLE_TELEMETRY、CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC 時也不可用
 ```
 
 **使用情境大綱**
@@ -86,6 +87,72 @@ claude agents --permission-mode plan --model opus --effort high
 
 **使用情境範例**
 早上你有三件互不相干的事:修一個 bug、review 一個 PR、查一支 flaky test。你 claude agents 開總覽,在輸入框分別派三個背景 session,然後去開會。回來看哪一列變成『需要輸入』或已經開好 PR(列右邊顯示 PR 編號顏色),只對需要你的那一列按 Space 預覽回覆或按 Enter 進去處理。
+
+---
+
+## Agent View 更多快捷鍵與過濾語法
+
+**指令怎麼下(範例)**
+```
+# 派發類:
+Shift+Enter   # 派一個新背景 session 並立刻 attach 進去
+!pytest -x    # 輸入框以 ! 開頭 = 派一條 Bash 背景工作(非 Claude session)
+
+# 切換與管理:
+Alt+1 .. Alt+9  # 切到聚焦目錄裡的第 1~9 個 session
+Ctrl+S          # 切換分組(依狀態 / 依目錄)
+Ctrl+R          # 改 session 名稱
+Ctrl+G          # 用 $VISUAL / $EDITOR 編輯派發 prompt
+
+# 過濾(在輸入框打,而不是派發):
+a:code-reviewer   # 只看跑某個 agent 的 session
+s:working         # 只看某狀態;s:blocked = 所有在等你的
+#2048             # 或貼 PR URL:鎖定在處理該 PR 的 session
+
+# 從 shell 看 / 收 supervisor(daemon):
+claude daemon status              # 印 supervisor 狀態、版本、socket 目錄、worker 數
+claude daemon stop --any         # 停掉 supervisor 與它託管的背景 session
+claude daemon stop --any --keep-workers  # 停 supervisor 但保留背景 session,下個 supervisor 接回
+```
+
+**使用情境大綱**
+agent view 除了 Space / Enter / ← 那幾顆,還有派發、切換、改名、過濾一整套快捷鍵;daemon 子命令則讓你在 supervisor 卡住時重啟它而不丟掉背景 session。
+
+**使用情境範例**
+你同時開了七八個背景 session,想快速跳到正在等你輸入的那批:在輸入框打 s:blocked 過濾出來,Alt+數字 直接切過去。要派一個新的順手就接進去看,用 Shift+Enter。某次 attach/peek 都回報背景服務沒回應,代表 supervisor 卡住:claude daemon stop --any --keep-workers 重啟它,背景 session 全部保留,下一個 supervisor 接回去繼續跑。
+
+---
+
+## 背景 session 的 worktree 隔離
+
+**指令怎麼下(範例)**
+```
+# 預設行為:背景 session 改檔前,Claude 會把它移進
+#   .claude/worktrees/ 底下一個隔離的 git worktree,各寫各的
+
+# 想關掉隔離(讓背景 session 直接改工作目錄):需 v2.1.143+
+# 在專案的 .claude/settings.json:
+{
+  "worktree": {
+    "bgIsolation": "none"
+  }
+}
+
+# 刪 session 與 worktree 的差別:
+#   agent view 裡 Ctrl+X 兩下刪 session → 連同 Claude 建的 worktree
+#     與其中未提交變更一起刪(要保留請先 commit/push)
+#   claude rm <id> → 若該 worktree 有未提交變更則保留並印出路徑,讓你自己清
+
+# 整個關掉背景 agent / agent view:
+#   settings.json 設 "disableAgentView": true
+#   或環境變數 CLAUDE_CODE_DISABLE_AGENT_VIEW
+```
+
+**使用情境大綱**
+為了讓多個平行背景 session 能讀同一份 checkout 卻各寫各的,Claude 在背景 session 動手改檔前會先把它移進 .claude/worktrees/ 的隔離 git worktree。你可以用 worktree.bgIsolation:"none" 關掉這層隔離,或用 disableAgentView / CLAUDE_CODE_DISABLE_AGENT_VIEW 整個關掉背景 agent。
+
+**使用情境範例**
+你同時派了三個背景 session 改同一個 repo,不希望它們互相踩到工作目錄:預設的 worktree 隔離正好幫你各開一份。某個 session 跑歪了你要刪掉:在 agent view 按 Ctrl+X 兩下會連 worktree 與其中未提交變更一起刪,所以想留的東西先 commit;若改從 shell 用 claude rm,它偵測到有未提交變更會保留 worktree 並把路徑印給你,要清得自己 git worktree remove。若你的 repo 用 worktree 很不方便,就在專案 settings 設 worktree.bgIsolation 為 "none"(需 v2.1.143+),背景 session 改回直接寫工作目錄。
 
 ---
 
@@ -304,6 +371,41 @@ session 內排程的底層機制:用 5 欄 cron 表達式建立週期/單發任�
 
 ---
 
+## 三種排程方式怎麼選(Cloud routines / Desktop scheduled tasks / /loop)
+
+**指令怎麼下(範例)**
+```
+# Cloud routines(雲端):/schedule 建立,或上 claude.ai/code/routines
+/schedule daily PR review at 9am
+
+# Desktop scheduled tasks(本機,Claude Code Desktop):
+# 在 Desktop app 側欄 Routines → New routine → 選 Local,設 prompt / 資料夾 / 排程;
+# 也可在任何 session 用自然語言請 Claude 建,例如:
+set up a daily code review that runs every morning at 9am
+
+# /loop(本機,session 內輪詢):
+/loop 5m check if the deployment finished
+```
+
+**使用情境大綱**
+Claude Code 有三條排程路線,差別在「跑在哪」「機器要不要開著」「session 要不要開著」「最小間隔」:
+
+| 項目 | Cloud routines | Desktop scheduled tasks | /loop |
+| :--- | :--- | :--- | :--- |
+| 跑在哪 | Anthropic 雲端 | 你的機器(Desktop app) | 你的機器 |
+| 機器要開著嗎 | 不用 | 要 | 要 |
+| session 要開著嗎 | 不用 | 不用 | 要 |
+| 可存取本機檔 | 否(雲端是全新 clone) | 是 | 是 |
+| 最小間隔 | 1 小時 | 1 分鐘 | 1 分鐘 |
+| 重啟後是否保留 | 是 | 是 | --resume 且未過期才還原 |
+
+簡記:要「機器關著也照跑」用 Cloud;要「跑在本機、能讀本機檔與工具」用 Desktop;要「session 開著時快速輪詢」用 /loop。
+
+**使用情境範例**
+你想每天早上自動 review PR、而且筆電關著也要跑:用 Cloud routine。你想每小時跑一次本機整合測試、要直接讀本機未提交的工作目錄:用 Desktop scheduled task(在 Desktop app 設 Local routine,或請 Claude「每 6 小時跑一次所有測試」),它只在 app 開著且電腦醒著時觸發,最小可到 1 分鐘。你只是按下部署後想顧著它、人就坐在這個 session 前:用 /loop 輪詢最省事。
+
+---
+
 ## /schedule 建立雲端排程 routine
 
 **指令怎麼下(範例)**
@@ -319,7 +421,13 @@ session 內排程的底層機制:用 5 欄 cron 表達式建立週期/單發任�
 
 # 註:CLI 的 /schedule 只建『排程』trigger;API/GitHub trigger 要到
 # claude.ai/code/routines 網頁加。最小間隔 1 小時。
-# 需要 claude.ai 訂閱登入(Console API key / Bedrock / Vertex / Foundry 會隱藏此指令)
+# 需要 claude.ai 訂閱登入。下列任一情況會讓 /schedule 隱藏、變成 Unknown command:
+#   1. 用 Console API key 或 Bedrock / Vertex / Foundry 登入(ANTHROPIC_API_KEY、
+#      ANTHROPIC_AUTH_TOKEN、settings.json 的 apiKeyHelper 會蓋過 claude.ai 登入,要先移除)
+#   2. 設了 DISABLE_TELEMETRY、DO_NOT_TRACK、CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+#      或 DISABLE_GROWTHBOOK 任一(這些會關掉 feature-flag 擷取,/schedule 依賴它)
+#   3. 在 Claude Code on the web session 裡(改用網頁 UI 管理)
+#   4. CLI 版本低於 v2.1.81(請 claude update)
 ```
 
 **使用情境大綱**
@@ -432,3 +540,26 @@ curl.exe -X POST https://api.anthropic.com/v1/claude_code/routines/trig_01ABC...
 
 **使用情境範例**
 你要 Claude 把測試全部修綠,但不確定要幾輪。比起用 /loop 定時輪詢,你打 /goal all tests pass and the build is green,Claude 就持續改 code、跑測試、再改,turn 接 turn 直到測試全過、build 綠了才自動停。中途想喊停就 /goal clear。
+
+---
+
+## /goal 進階:非互動跑、resume 還原、評估機制
+
+**指令怎麼下(範例)**
+```
+# 非互動模式:用 -p 帶 /goal,一次叫起就跑到條件達成(PowerShell):
+claude -p "/goal CHANGELOG.md has an entry for every PR merged this week"
+# 中途要停:按 Ctrl+C 中斷這個非互動 goal
+
+# 無參數:顯示目前(或最近達成)goal 的 turns、tokens、執行時間、評估理由
+/goal
+
+# 想限制跑多久,把上限寫進 condition 本身:
+/goal all tests pass, or stop after 20 turns
+```
+
+**使用情境大綱**
+/goal 本質是一個 session 範圍的 prompt-based Stop hook:每回合結束,由設定的小快模型(預設 Haiku)拿 condition 加上目前對話判斷是否達標,「否」就帶著理由再起一回合,「是」就清除 goal。它不會自己跑指令或讀檔,只能就 Claude 已在對話裡呈現的內容判斷,所以 condition 要寫成 Claude 的輸出能證明的東西。一個 session 同時只能有一個 active goal;condition 上限 4000 字元。
+
+**使用情境範例**
+你想把產生 CHANGELOG 這件事丟進腳本一次跑完,不想守著互動視窗:用 claude -p "/goal ...",它在單一次叫起裡把整個 loop 跑到條件達成,要中斷就 Ctrl+C。若 goal 還 active 時 session 就結束了,下次用 --resume 或 --continue 回來會把這個 active goal 還原,condition 照舊,但 turn 數、計時、token 基準都會歸零重算(已達成或已清除的 goal 不會還原)。想知道現在跑到哪,/goal 不帶參數會印出 turns、tokens、跑多久與評估器最近一次的理由。注意:設了 disableAllHooks(任一層級)或在 managed settings 設了 allowManagedHooksOnly 時,/goal 會被停用並告訴你原因。

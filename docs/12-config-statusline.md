@@ -44,7 +44,7 @@ Claude Code 行為的總開關設定檔,分三層優先序(本地 > 專案 > 使
 # 在 Claude Code 對話中輸入,開啟設定選單
 /config
 
-# v2.1.181 以後:不開選單直接設單一項
+# 較新版本支援:不開選單直接設單一項
 claude /config verbose=true
 claude /config model="haiku"
 claude /config autoUpdatesChannel="stable"
@@ -141,9 +141,10 @@ $env:CLAUDE_CODE_EFFORT_LEVEL = "high"; claude
 
 **指令怎麼下(範例)**
 ```
-# 用 /config 選單切換(/output-style 已於 v2.1.91 移除)
+# 用 /config 選單切換(較新版本已移除獨立的 /output-style 指令,統一進 /config)
 /config
-# → 選 Output style → Default / Proactive / Explanatory / Learning
+# → 選 Output style → 從選單列出的內建與自訂風格中挑一個
+# (內建風格實際清單以你的 /config 選單為準;官方文件明確記載 Explanatory)
 
 # 或直接寫設定檔
 { "outputStyle": "Explanatory" }
@@ -152,7 +153,7 @@ $env:CLAUDE_CODE_EFFORT_LEVEL = "high"; claude
 ```
 
 **使用情境大綱**
-改變 Claude 回應的角色、語氣與格式(改的是系統提示,不是知識);內建 Default、Proactive、Explanatory、Learning 四種。
+改變 Claude 回應的角色、語氣與格式(改的是系統提示,不是知識)。官方文件明確記載內建的 Explanatory 風格,另可加上自己寫的自訂風格;實際可選清單以 /config 選單為準。
 
 **使用情境範例**
 你想邊改 code 邊搞懂為什麼這樣寫,進 /config 把 Output style 選成 Explanatory,之後每次改動 Claude 都附帶教學式的 Insights 說明設計取捨;打完 /clear 讓新風格生效。
@@ -243,6 +244,124 @@ else { Write-Host "$dirname [$model]" }
 
 ---
 
+## statusLine stdin JSON 可用欄位
+
+**指令怎麼下(範例)**
+```
+# 你的 statusLine 腳本從 stdin 收到一個 JSON,常用欄位:
+#
+# model.id / model.display_name          模型代號與顯示名
+# cwd / workspace.current_dir            目前工作目錄(同值,後者較推薦)
+# workspace.project_dir                  啟動 Claude Code 的目錄
+# workspace.added_dirs                   /add-dir 加進來的額外目錄(陣列)
+# workspace.git_worktree                 位於 linked worktree 時的名稱
+# workspace.repo.host/owner/name         由 origin remote 解析出的 repo 身分
+# context_window.used_percentage         已用 context 百分比(已預先算好)
+# context_window.remaining_percentage    剩餘 context 百分比
+# context_window.context_window_size     context 上限(預設 200000,1M 模型為 1000000)
+# context_window.total_input_tokens      目前 context 內 input/output token
+# context_window.current_usage.*         input/output/cache 細項(首次 API 前為 null)
+# exceeds_200k_tokens                    最近一次回應 token 是否超過固定 200k 門檻
+# cost.total_cost_usd                    本 session 估算成本(USD,client 端估算)
+# cost.total_duration_ms                 session 起算的牆鐘時間(毫秒)
+# cost.total_api_duration_ms             等待 API 回應的累計時間(毫秒)
+# cost.total_lines_added/removed         本 session 增刪行數
+# rate_limits.five_hour.used_percentage  5 小時配額已用 %(僅 Pro/Max 訂閱、首次回應後)
+# rate_limits.seven_day.used_percentage  7 天配額已用 %
+# rate_limits.*.resets_at                配額視窗重置的 Unix epoch 秒
+# pr.number / pr.url                     目前分支的開啟中 PR 編號與網址
+# pr.review_state                        PR 審查狀態(approved/pending/changes_requested/draft)
+# effort.level                          目前推理力道(low/medium/high/xhigh/max)
+# vim.mode                              vim 模式(NORMAL/INSERT/VISUAL/VISUAL LINE)
+# thinking.enabled                      是否開啟 extended thinking
+# worktree.name/path/branch             --worktree session 的 worktree 資訊
+# worktree.original_cwd/original_branch  進 worktree 前的目錄與分支
+# session_id / session_name             session 識別碼;自訂名稱(--name 或 /rename)
+# output_style.name                     目前輸出風格名稱
+# version                               Claude Code 版本
+# transcript_path                       對話 transcript 檔路徑
+# agent.name                            --agent 旗標或 agent 設定時的 agent 名稱
+#
+# 注意:多數欄位「可能不存在」或「為 null」(例如 rate_limits 僅訂閱用戶才有、
+#       effort 僅該模型支援時才有),腳本要用 // 0 / // empty 之類做 fallback。
+```
+
+**使用情境大綱**
+statusLine 腳本能讀到的不只是模型與目錄:還有 context 用量、成本、git/repo 身分、訂閱配額(5h/7d)、目前 PR 與審查狀態、推理力道、vim 模式、worktree、session 名稱與輸出風格等。善用這些欄位可拼出資訊密度很高的狀態列。
+
+**使用情境範例**
+你想在維運機長 session 同時盯三件事:context 快爆、Max 訂閱的 5 小時配額、以及目前分支的 PR 是否被 requested changes。你的 PowerShell 腳本就讀 context_window.used_percentage、rate_limits.five_hour.used_percentage、pr.review_state 三個欄位,排成一行顯示,讓你不必切視窗就掌握全局;欄位不存在時用 if 判斷略過,避免印出空值。
+
+---
+
+## statusLine 需 workspace trust 才會跑(狀態列不出現排查)
+
+**指令怎麼下(範例)**
+```
+# statusLine 本質是「執行一條 shell 命令」,跟 hooks 同等級,
+# 因此需要你對該目錄接受 workspace trust 對話框才會執行。
+
+# 若尚未信任:狀態列不會出現,改顯示這則提示:
+#   statusline skipped · restart to fix
+# → 重啟 Claude Code 並在信任提示出現時接受即可。
+
+# 另一個最常見原因:settings.json 設了 disableAllHooks
+{
+  "disableAllHooks": true     # 這會「連帶」停用狀態列!
+}
+# → 拿掉這個鍵,或設成 false,狀態列才會回來。
+
+# 其他排查:
+#   - 腳本要有執行權限、要印到 stdout(不是 stderr)
+#   - 用 claude --debug 看第一次狀態列執行的 exit code 與 stderr
+```
+
+**使用情境大綱**
+狀態列「沒出現」最常見的兩個原因:一是這個目錄沒通過 workspace trust(會看到 statusline skipped · restart to fix),二是 settings 裡開了 disableAllHooks=true 把所有 hook 連狀態列一起關掉。先排除這兩項再去查腳本本身。
+
+**使用情境範例**
+你在新 clone 的專案設好 statusLine 卻一直只看到「statusline skipped · restart to fix」,以為腳本壞了。其實是還沒接受這個資料夾的信任提示:重啟 Claude Code、在信任對話框選信任後狀態列就出現了。另一台機器則是之前為了排查 hook 設了 disableAllHooks=true 忘了關,把它改回 false 狀態列就回來。
+
+---
+
+## statusLine inline 命令與 refreshInterval / padding / hideVimModeIndicator
+
+**指令怎麼下(範例)**
+```
+# command 可直接放一行 inline 命令,不必另外寫腳本檔。
+# 例如用 jq 一行印出「[模型] 百分比% context」:
+{
+  "statusLine": {
+    "type": "command",
+    "command": "jq -r '\"[\\(.model.display_name)] \\(.context_window.used_percentage // 0)% context\"'"
+  }
+}
+
+# 三個可選欄位:
+{
+  "statusLine": {
+    "type": "command",
+    "command": "~/.claude/statusline.ps1",
+    "padding": 2,               # 額外水平縮排「字元數」,預設 0(相對縮排,非絕對邊距)
+    "refreshInterval": 5,       # 每 N 秒重跑一次(最小 1),適合時鐘/背景子代理改了 git 狀態
+    "hideVimModeIndicator": true # 你的腳本自己畫了 vim.mode,就隱藏內建 -- INSERT -- 避免重複
+  }
+}
+
+# 輸出能力:
+#   - 多行:每個 echo / Write-Host 印一行,就是狀態列的一列
+#   - 顏色:用 ANSI escape(如 `\033[32m` 綠、`\033[0m` 還原),終端要支援
+#   - 連結:用 OSC 8 escape 讓文字可點(iTerm2/Kitty/WezTerm 等支援的終端)
+```
+
+**使用情境大綱**
+簡單需求不必寫腳本檔,直接把 jq 一行塞進 command 即可。另有三個微調欄位:padding 控制縮排字元數、refreshInterval(最小 1 秒)讓狀態列定時重跑(顯示時鐘或背景子代理改動時很有用)、hideVimModeIndicator 在你自繪 vim 模式時關掉內建指示器。輸出可多行、可帶 ANSI 顏色與 OSC8 可點連結。
+
+**使用情境範例**
+你只想顯示模型名與 context 百分比,懶得維護 .ps1,就把 jq 一行直接寫進 command。後來想讓背景子代理在主 session 閒置時也能更新 git 狀態,加上 refreshInterval: 5 定時重跑;又因為改用 vim 模式且腳本自己印了 NORMAL/INSERT,設 hideVimModeIndicator: true 避免畫面同時出現兩個模式字樣;最後用 padding: 2 讓整列往內縮一點對齊其他資訊。
+
+---
+
 ## subagentStatusLine 子代理狀態列
 
 **指令怎麼下(範例)**
@@ -254,12 +373,22 @@ else { Write-Host "$dirname [$model]" }
   }
 }
 
-# 腳本從 stdin 收一個 JSON(含 tasks 陣列),
-# 每列輸出一行 {"id":"<task id>","content":"<row body>"}
+# 輸入:每個 refresh tick 把所有可見子代理列彙整成「單一」JSON 物件丟到 stdin。
+# 內容 = 共用的 hook 欄位(base hook fields)
+#       + columns(該列可用寬度)
+#       + tasks 陣列
+# tasks 陣列裡每個 task 物件含欄位:
+#   id、name、type、status、description、label、
+#   startTime、tokenCount、tokenSamples、cwd
+#
+# 輸出:每要覆寫一列就印一行 JSON,格式 {"id":"<task id>","content":"<row body>"}
+#   content 會原樣呈現,支援 ANSI 顏色與 OSC 8 連結
+#   省略某 task 的 id  → 該列維持預設呈現
+#   content 給空字串   → 隱藏該列
 ```
 
 **使用情境大綱**
-自訂 agent 面板裡每個子代理那一列的呈現格式,取代預設的 name·description·token 數;輸入含 tasks 陣列,逐列輸出 JSON 覆寫。
+自訂 agent 面板裡每個子代理那一列的呈現格式,取代預設的 name·description·token 數。輸入是一個含 tasks 陣列的 JSON(另含共用 hook 欄位與 columns 寬度),你逐列印 JSON 覆寫;省略 id 保留該列預設,content 給空字串則隱藏該列。與 statusLine 相同的 workspace trust 與 disableAllHooks 限制在此同樣適用。
 
 **使用情境範例**
 你常派多個背景子代理平行跑,預設那列資訊不夠用。你設定 subagentStatusLine 指向一支腳本,把每個子代理列改成顯示自訂的進度標籤與耗時,讓你在主 session 一眼看出哪個子代理還在跑、哪個快結束。
@@ -348,6 +477,59 @@ else { Write-Host "$dirname [$model]" }
 
 **使用情境範例**
 你想做一組 VS Code 風的弦鍵:把 ctrl+k ctrl+s 綁到 chat:stash 暫存草稿。但你不用 ctrl+x 開頭那組弦鍵,於是全設 null 解綁,再把 ctrl+x 單鍵綁成 chat:newline。設定後用 /doctor 檢查有無與 tmux 前綴或保留鍵衝突的警告。
+
+---
+
+## keybindings 各 context 與常用 action 一覽
+
+**指令怎麼下(範例)**
+```
+# 每個 binding 區塊都要指定一個「context」(在哪個畫面/狀態下生效)。
+# 官方記載的 context(約 20 個):
+#   Global          全域(任何地方)
+#   Chat            主要對話輸入區
+#   Autocomplete    自動完成選單開啟時
+#   Settings        設定面板
+#   Confirmation    權限/確認對話框
+#   Tabs            分頁切換
+#   Help            說明選單
+#   Transcript      transcript 檢視器
+#   HistorySearch   歷史搜尋(Ctrl+R)
+#   Task            背景任務執行中
+#   ThemePicker     主題選擇器
+#   Attachments     圖片附件導覽
+#   Footer          底部指示列導覽(tasks/teams/diff)
+#   MessageSelector rewind / summarize 訊息選擇
+#   DiffDialog      diff 檢視器導覽
+#   ModelPicker     模型選擇器(effort 等級)
+#   Select          一般 select / list 元件
+#   Plugin          外掛對話框
+#   Scroll          全螢幕模式下捲動與選字
+#   Doctor          /doctor 診斷畫面
+
+# 常用 action(namespace:action 格式),搭配對應 context:
+#   Global:  app:interrupt(Ctrl+C)、app:exit(Ctrl+D)、
+#            app:toggleTodos(Ctrl+T 顯示任務列)、app:toggleTranscript(Ctrl+O)、
+#            app:redraw、history:search(Ctrl+R)、history:previous/next
+#   Chat:    chat:submit(Enter 送出)、chat:newline(Ctrl+J 換行不送出)、
+#            chat:cancel(Esc)、chat:killAgents(Ctrl+X Ctrl+K 停掉所有背景子代理)、
+#            chat:externalEditor、chat:stash、chat:modelPicker、
+#            chat:thinkingToggle、chat:fastMode、chat:imagePaste
+#   Autocomplete: autocomplete:accept(Tab)、autocomplete:dismiss、previous/next
+#   ModelPicker:  modelPicker:increaseEffort/decreaseEffort、modelPicker:thisSessionOnly(s)
+#   Scroll:  scroll:pageUp/pageDown、scroll:top/bottom、selection:copy、selection:extend*
+#   HistorySearch: historySearch:next、historySearch:accept、historySearch:cycleScope(Ctrl+S)
+#   Task:    task:background(Ctrl+B)
+#   ThemePicker:  theme:toggleSyntaxHighlighting(Ctrl+T)
+
+# 需 Claude Code v2.1.18+;改 keybindings.json 自動套用免重啟。
+```
+
+**使用情境大綱**
+keybindings 不是只有 Chat 一個 context。官方記載約 20 個 context(Global、Chat、Autocomplete、ModelPicker、Scroll、HistorySearch、Task、ThemePicker 等),每個 context 有各自可綁的 action(如 chat:submit、chat:killAgents、app:toggleTodos、history:search)。綁鍵前先確認你的目標動作屬於哪個 context,綁錯 context 不會生效。
+
+**使用情境範例**
+你想把「停掉所有背景子代理」改成更順手的鍵:那是 Chat context 的 chat:killAgents(預設 Ctrl+X Ctrl+K)。你又想在全域用單鍵切任務列顯示,那是 Global context 的 app:toggleTodos。於是在 keybindings.json 開兩個區塊分別指定 context: "Chat" 與 context: "Global" 各綁各的,而不是全塞進 Chat 導致 app:toggleTodos 綁了沒反應。最後用 /doctor 檢查有無無效 context 或衝突警告。
 
 ---
 

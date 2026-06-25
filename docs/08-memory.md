@@ -87,10 +87,92 @@ Add-Content -Path .\.gitignore -Value 'CLAUDE.local.md'
 ```
 
 **使用情境大綱**
-IT/DevOps 集中派送、全機台全 repo 生效的指令(公司編碼標準、安全與法遵提醒)。個人設定無法排除,優先順序最高。
+IT/DevOps 集中派送、全機台全 repo 生效的指令(公司編碼標準、安全與法遵提醒)。它最先載入(載入順序最廣),且個人設定的 claudeMdExcludes 無法把它排除。但要特別注意:managed policy CLAUDE.md 仍然只是「context(行為引導)」,不是技術上的強制設定,Claude 不保證嚴格遵守。若要硬性強制(例如真的擋掉某些工具/指令/路徑),必須改用 managed settings(如 permissions.deny、sandbox.enabled)或 PreToolUse hook,這些才是由客戶端強制執行、不受 Claude 判斷影響的層級。
 
 **使用情境範例**
-作為 PayEasy IT,你要讓全公司開發機都遵守「禁止把連線密碼寫進程式碼」「正式機異動要先走 plan mode」。把這些放進受管 CLAUDE.md,透過 GPO 派送到所有開發者機器,個別工程師無法關掉。
+作為 PayEasy IT,你要讓全公司開發機都遵守「禁止把連線密碼寫進程式碼」「正式機異動要先走 plan mode」這類行為引導,可放進受管 CLAUDE.md 透過 GPO 派送,個別工程師無法用 claudeMdExcludes 排除。但若你要的是「絕對不能執行某個刪庫指令」這種硬擋,光靠受管 CLAUDE.md 不夠(它只是引導),要在 managed-settings.json 用 permissions.deny 或寫 PreToolUse hook 才真正擋得住。
+
+---
+
+## CLAUDE.md 載入機制(目錄樹往上串接 + 優先序)
+
+**指令怎麼下(範例)**
+```
+# 假設你在 foo/bar/ 開 Claude Code,它會從 cwd 沿目錄樹往上找,
+# 每一層都檢查 CLAUDE.md 與 CLAUDE.local.md,全部「串接」進 context(非互相覆蓋):
+#   foo/bar/CLAUDE.md
+#   foo/bar/CLAUDE.local.md
+#   foo/CLAUDE.md
+#   foo/CLAUDE.local.md
+#   ...(一路往上到檔案系統根)
+
+# 整體載入順序由「最廣」到「最具體」(broadest → specific):
+#   1) Managed policy(受管政策)
+#   2) User(~/.claude/CLAUDE.md)
+#   3) Project(./CLAUDE.md 或 ./.claude/CLAUDE.md)
+#   4) Local(./CLAUDE.local.md)
+# 越接近啟動目錄的指令越後讀;同一層內 CLAUDE.local.md 接在 CLAUDE.md 之後。
+
+# 用 /memory 確認本次 session 實際載入了哪些檔
+/memory
+```
+
+**使用情境大綱**
+Claude 不是只讀一個 CLAUDE.md,而是從目前工作目錄沿目錄樹往上,把每一層的 CLAUDE.md 與 CLAUDE.local.md 全部串接進 context(不是後者覆蓋前者)。跨目錄樹的內容由根往下排序,所以越靠近你啟動位置的指令越後被讀到。整體優先序由廣到細:Managed policy → User → Project → Local。位於 cwd 之下的子目錄裡的 CLAUDE.md/CLAUDE.local.md 不會在啟動時載入,而是等到 Claude 讀到該子目錄裡的檔案時才載入。
+
+**使用情境範例**
+你的 monorepo 結構是 repo/ 根有一份團隊共用 CLAUDE.md,services/payment/ 子目錄又有一份該服務專屬的 CLAUDE.md。你在 services/payment/ 開 Claude Code,啟動時會同時載入 repo/CLAUDE.md 與 services/payment/CLAUDE.md(後者較具體、後讀)。但若你在 repo/ 根啟動,services/payment/CLAUDE.md 不會一開始就載入,要等 Claude 動到該目錄底下的檔案才會帶進來。用 /memory 可隨時核對清單。
+
+---
+
+## claudeMdExcludes 排除特定 CLAUDE.md
+
+**指令怎麼下(範例)**
+```
+# 在 .claude/settings.local.json(讓排除只留在本機)用 path/glob 排除被掃到的祖層 CLAUDE.md:
+{
+  "claudeMdExcludes": [
+    "**/monorepo/CLAUDE.md",
+    "/home/user/monorepo/other-team/.claude/rules/**"
+  ]
+}
+
+# 規則:
+# - 比對的是「絕對路徑」,用 glob 語法
+# - 可設在任一 settings 層(user / project / local / managed policy),各層的陣列會合併
+# - managed policy CLAUDE.md 不可被排除(確保組織指令一定生效)
+```
+
+**使用情境大綱**
+在大型 monorepo 裡,沿目錄樹往上會把其他團隊、跟你工作無關的祖層 CLAUDE.md 也掃進來。用 claudeMdExcludes 以 path 或 glob 把它們跳過,減少雜訊與 context 浪費。比對對象是絕對路徑;可在任一設定層設定且多層陣列會合併。唯一排除不掉的是 managed policy CLAUDE.md。
+
+**使用情境範例**
+你在公司 monorepo 的 services/payment/ 工作,但 repo 根與隔壁 other-team/ 都各有大量與你無關的 CLAUDE.md/rules,每次都被載入。你在 .claude/settings.local.json 加上 claudeMdExcludes,用 glob 把那些祖層檔案排除,只留下跟 payment 服務相關的指令。受管派送的組織 CLAUDE.md 則照樣保留,排不掉也不該排。
+
+---
+
+## CLAUDE.md 是 context 不是強制設定
+
+**指令怎麼下(範例)**
+```
+# CLAUDE.md(含受管)都是「context / 行為引導」,在 system prompt 之後以 user message 餵入,
+# Claude 會盡量遵守,但不保證嚴格遵守(尤其指令模糊或互相衝突時)。
+
+# 要「硬擋、不受 Claude 判斷影響」必須改用以下機制:
+
+# 1) PreToolUse hook:在工具執行前以 shell 命令攔截(必擋的動作放這裡)
+# 2) managed settings(managed-settings.json):由客戶端強制執行
+#    {
+#      "permissions": { "deny": ["Bash(rm -rf*)"] },
+#      "sandbox": { "enabled": true }
+#    }
+```
+
+**使用情境大綱**
+不論專案、使用者、本機或受管的 CLAUDE.md,本質都是 context(行為引導),不是技術強制層;Claude 會嘗試遵守但不保證百分百,指令越具體、越不衝突,遵從度越高。凡是「必須在某時點執行」或「絕對不能做」的硬性需求,要用 PreToolUse hook 或 managed settings(permissions.deny、sandbox.enabled 等),這些是由客戶端強制執行、與 Claude 的判斷無關。
+
+**使用情境範例**
+你在 CLAUDE.md 寫了「禁止對正式機執行 DROP / TRUNCATE」,但偶爾 Claude 在複雜任務中還是動手。原因是 CLAUDE.md 只是引導不是硬擋。正確做法:把這條改寫成 PreToolUse hook,在偵測到危險 SQL 時直接擋下並回報;或在 managed settings 用 permissions.deny 封鎖對應指令。CLAUDE.md 留作「為什麼這樣規範」的說明,真正的攔截交給 hook / settings。
 
 ---
 
@@ -137,23 +219,28 @@ Claude 一直沒遵守你寫的縮排規則。你輸入 /memory 確認該 CLAUDE
 
 ---
 
-## # 開頭快速加記憶
+## # 前綴快速加記憶(歷史功能,可能已失效)
 
 **指令怎麼下(範例)**
 ```
-# 在互動輸入框,訊息開頭打 # 再接內容,按 Enter:
-# always use pnpm, not npm
+# 舊版行為:在互動輸入框,訊息開頭打 # 再接內容,按 Enter,
+# 會跳出選單讓你選存到 Project 或 User 的 CLAUDE.md。
+#  例如:# always use pnpm, not npm
 
-# 按 Enter 後會跳出選單,選擇存到:
-#  - Project(專案 CLAUDE.md)
-#  - User(~/.claude/CLAUDE.md)
+# 現行官方記憶文件已不再記載此 # 前綴捷徑,且多個平台/版本上已失效。
+# 改用以下任一現行做法:
+#  1) 自然語言請 Claude 記住(預設存進 auto memory):
+#     記住:這個專案一律用 pnpm,不要用 npm
+#  2) 明講寫入 CLAUDE.md:
+#     把「commit 前要跑 npm test」加進 CLAUDE.md
+#  3) 用 /memory 直接開檔編輯
 ```
 
 **使用情境大綱**
-工作中臨時想到一條規則,用 # 前綴一行字快速存進最相關的 CLAUDE.md,不用切出去手動開檔。
+這是早期版本提供的捷徑:訊息開頭打 # 一行字快速存進 CLAUDE.md。官方現行記憶文件已不再記載,且在多個平台/版本上已失效,因此此處僅作歷史說明,不再當現行主功能介紹。要臨時加一條記憶,請改用自然語言請 Claude 記住(預設存 auto memory),或用 /memory 開檔編輯。
 
 **使用情境範例**
-你在 debug 時發現「這個 repo 的 API 測試需要本機 Redis 才能跑」,當下不想中斷思路。直接打 `# API 測試需先啟動本機 Redis`,按 Enter 選 Project,這條就寫進專案 CLAUDE.md,下次 session 自動帶入。(注意:此 # 捷徑行為近期有版本變動,若無效可改用 /memory 或直接請 Claude『加進 CLAUDE.md』。)
+你在 debug 時發現「這個 repo 的 API 測試需要本機 Redis 才能跑」,當下不想中斷思路。不要再依賴 # 前綴捷徑,直接在對話說「記住:API 測試需先啟動本機 Redis」,Claude 會存進 auto memory;若希望進版控給團隊看,就說「把這條加進 CLAUDE.md」。也可用 /memory 自己開檔補上。
 
 ---
 
@@ -250,6 +337,34 @@ See @README for project overview and @package.json for available npm commands.
 
 **使用情境範例**
 你的專案已有一份給其他 AI 工具用的 AGENTS.md。你不想複製內容,於是在 CLAUDE.md 第一行寫 `@AGENTS.md`,下面再加幾條 Claude 專屬規則。Claude 啟動時先載入 AGENTS.md 再接上後面內容,兩邊工具讀同一份來源。(Windows 建立 symlink 需管理員權限,所以用 @import 而非 symlink。)
+
+---
+
+## CLAUDE.md 大小與 context 成本(200 行建議)
+
+**指令怎麼下(範例)**
+```
+# 建議:每個 CLAUDE.md 目標控制在 200 行以內。
+#   - CLAUDE.md 一律「整份」載入,不像 auto memory 的 MEMORY.md 有前 200 行/25KB 上限
+#   - 檔案越大,吃的 context 越多,且會降低 Claude 的遵從度
+#   - 太大時優先改用 path-scoped 的 .claude/rules/(只在動到符合檔案時才載入)
+
+# 注意:@import 只幫「組織」不省 context
+#   被 @ 匯入的檔在啟動時一樣會展開載入進 context,拆檔不會減少 token
+
+# 外部 import 首次出現時會跳核可對話
+#   列出要匯入的外部檔;若你拒絕,該些 import 從此停用且對話不再跳出
+
+# /compact 之後:
+#   - 專案根 CLAUDE.md 會自動從磁碟重讀並重新注入
+#   - 子目錄(nested)的 CLAUDE.md 不會自動重注入,要等下次讀到該目錄檔案才重載
+```
+
+**使用情境大綱**
+CLAUDE.md 是整份載入(與 MEMORY.md 的前 200 行/25KB 上限不同),所以每份目標 <200 行:過大不只多吃 context,還會降低遵從度。要瘦身請優先用 .claude/rules/ 的 path-scoped 規則,讓指令只在相關檔案出現時才載入。用 @import 拆檔只是「組織上」整潔,被匯入的檔啟動時照樣展開進 context,並不省 token;而且第一次遇到外部 import 會跳出核可對話,拒絕後就停用且不再詢問。compact 後,專案根 CLAUDE.md 會自動重讀重注入,但子目錄的 nested CLAUDE.md 不會,要等再次讀到該目錄的檔才重載。
+
+**使用情境範例**
+你的專案 CLAUDE.md 膨脹到四百多行,發現 Claude 對其中規則時靈時不靈。你先把「只跟 API 相關」的條目搬到 .claude/rules/api.md 並設 paths,把根 CLAUDE.md 砍到 150 行以內,遵從度明顯回升。你原本以為用 @import 拆成多檔就能省 context,實測 token 沒減少(因為匯入檔一樣載入)。某次 /compact 後你發現子目錄規則「不見了」,其實是 nested CLAUDE.md 尚未重載,等 Claude 再讀到該目錄檔案就回來了;而根 CLAUDE.md 則一直都在。
 
 ---
 

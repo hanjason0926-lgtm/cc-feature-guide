@@ -28,6 +28,59 @@ Agent Teams 預設關閉,屬實驗功能,必須先設定環境變數 CLAUDE_CODE
 
 ---
 
+## 何時用 / 不該用 Agent Teams(強場景與反場景)
+
+**指令怎麼下(範例)**
+```
+# 適合開隊伍(平行探索有實質價值)的任務,直接描述任務並要隊友:
+# 1. 研究或審查:多位隊友同時查不同面向,再互相分享與挑戰彼此發現
+請找三位隊友審查 PR #142:一位顧安全、一位顧效能、一位驗測試覆蓋,各自審完回報
+# 2. 新模組 / 新功能:每位隊友各擁一塊,互不踩線
+請找隊友平行開發 auth、billing、notification 三個新模組,各一人
+# 3. 競爭假設 debug:每位隊友測不同理論,平行收斂找根因
+請找 5 位隊友各查一個假設,讓他們互相辯論、互相試圖推翻對方的理論
+# 4. 跨層協作:前端、後端、測試各派一人擁有自己那層
+請找三位隊友分別負責前端、後端與測試的變更
+
+# 不該開隊伍(改用單一 session 或 subagent)的情況:
+#   序列任務(後一步要等前一步)
+#   多人會改到同一個檔案
+#   相依關係很多、彼此一直要等的工作
+```
+
+**使用情境大綱**
+Agent Teams 在「平行探索有實質價值」時最有效,最強的四個場景是:研究或審查、新模組或功能、競爭假設 debug、跨層(前後端測試各一人)協作。反過來,Agent Teams 會帶來協調成本且明顯比單一 session 耗 token,只有在隊友能各自獨立作業時才划算;序列任務、會同檔編輯、或相依很多的工作,用單一 session 或 subagent 更有效率。
+
+**使用情境範例**
+你要審一支大 PR,單一 reviewer 容易一次只盯一類問題。你改開隊伍:「請找三位隊友審 PR,一位顧安全、一位顧效能、一位驗測試覆蓋」,三人同時上,各用不同視角過一遍,最後由 lead 彙整。反過來,若任務是「把設定檔逐步搬移、每步都要等上一步結果」這種序列又會改到同一檔的工作,就別開隊伍,留在單一 session 做,或用 subagent 跑唯讀的查找。
+
+---
+
+## 與 subagent 的選型對照(context / 溝通 / 協調 / 適用 / token 成本)
+
+**指令怎麼下(範例)**
+```
+# 兩者都能平行,差別在「工人之間需不需要互相溝通」。對照表:
+#
+#               subagent                         Agent Teams(隊友)
+#  context      各自獨立 context,結果回主代理     各自獨立 context,完全獨立
+#  溝通         只回報結果給主代理,彼此不溝通     隊友之間可直接互傳訊息
+#  協調         主代理統一調度所有工作            共享任務清單,自行協調認領
+#  適用         只在乎結果的聚焦型任務            需要討論與協作的複雜工作
+#  token 成本   較低,結果摘要回主 context        較高,每位隊友都是獨立 Claude
+#
+# 需要快速、聚焦、做完回報 → 用 subagent
+# 隊友需要分享發現、互相挑戰、自行協調 → 用 Agent Teams
+```
+
+**使用情境大綱**
+subagent 與 Agent Teams 都能平行作業,選型看「工人彼此要不要溝通」。subagent 各自獨立 context、只把結果回報給主代理、彼此不溝通、由主代理統一調度,token 成本較低,適合只在乎結果的聚焦任務。Agent Teams 的隊友各自獨立 context、可彼此直接對話、共享任務清單自行認領,token 成本較高,適合需要討論與協作的複雜工作。
+
+**使用情境範例**
+你要「跑三個獨立的唯讀查找,把結果摘要回來」,這種只在乎結果、工人間不必對話的工作,用 subagent 最省;它們做完把結果回給主代理即可。但若是「五個人各查一個 bug 假設,還要互相辯論推翻對方」,工人之間必須直接溝通、共享發現,這時就要用 Agent Teams,讓隊友透過共享任務清單與彼此訊息協作收斂。
+
+---
+
 ## 選擇隊友顯示模式 teammateMode(in-process / auto / tmux / iterm2)
 
 **指令怎麼下(範例)**
@@ -182,6 +235,31 @@ in-process 模式下用鍵盤在 agent 面板操控隊友:方向鍵選人、Ente
 
 ---
 
+## 隊友 context:獨立 context window、載入專案設定但不繼承 lead 對話歷史
+
+**指令怎麼下(範例)**
+```
+# 沒有對應指令,是隊友被 spawn 時的 context 行為:
+#   每位隊友各有獨立的 context window
+#   被 spawn 時載入與一般 session 相同的專案 context:
+#     CLAUDE.md、MCP servers、skills
+#   另外收到 lead 給它的 spawn prompt(spawn 時的指示)
+#   但「不」繼承 lead 的對話歷史
+#
+# 因此 spawn 時要把任務細節寫進 prompt,別假設隊友知道你和 lead 聊過什麼:
+請開一位 security reviewer 隊友,prompt 寫:「審查 src/auth/ 認證模組的安全漏洞,
+聚焦 token 處理、session 管理、輸入驗證;本 app 用 JWT 存在 httpOnly cookie,
+回報問題並附嚴重度。」
+```
+
+**使用情境大綱**
+每位隊友是獨立的 Claude Code session,擁有自己的 context window。被 spawn 時它會載入和一般 session 一樣的專案 context:CLAUDE.md、MCP servers、skills,並收到 lead 給的 spawn prompt;但它「不」繼承 lead 先前的對話歷史。所以 spawn 指令必須帶足任務細節,隊友才知道要做什麼。
+
+**使用情境範例**
+你和 lead 在對話裡已經討論半天某模組的背景,接著叫它開一位隊友處理。隊友上線後卻像沒看過前面討論,因為它不繼承 lead 的對話歷史,只拿到 CLAUDE.md、MCP、skills 與 spawn prompt。正確做法是把背景與要求直接寫進 spawn prompt,例如指明檔案路徑、聚焦項目、技術前提與回報格式,隊友才能一次就上手。
+
+---
+
 ## 用子代理定義(subagent)當隊友角色範本
 
 **指令怎麼下(範例)**
@@ -314,6 +392,79 @@ Wait for your teammates to complete their tasks before proceeding
 
 **使用情境範例**
 跑到一半你發現 lead 不等隊友、自己埋頭改 code。你打:「請等所有隊友完成任務再繼續,不要自己先動手做」。又如某隊友撞到錯誤就停了,你選到它 Enter 進去看輸出,要嘛直接補指示讓它復原,要嘛打「請開一位替補隊友接手它未完成的工作」。若 lead 提早宣布隊伍做完,直接叫它繼續即可。
+
+---
+
+## 架構與目錄:team config 與 task list 放哪、何時刪、保留期
+
+**指令怎麼下(範例)**
+```
+# 沒有對應指令,是隊伍在本機的儲存位置與生命週期:
+# 隊伍與任務以「session 衍生名」儲存,team-name = "session-" 加上 session ID 前 8 碼
+#
+#   team config :~/.claude/teams/{team-name}/config.json
+#   task list   :~/.claude/tasks/{team-name}/
+#
+# 兩者都由 Claude Code 在 session 啟動時自動產生,並隨隊友加入/閒置/離開更新
+#   team config 目錄:session 結束時自動移除
+#   task list 目錄  :保留在本機、永不上傳,供 resume 後接續任務
+#   保留期由 cleanupPeriodDays 控管(與 session transcript 同一個設定)
+#
+# 注意:config 存 runtime 狀態(session ID、tmux pane ID 等),不要手改或預先寫,
+#       下次狀態更新會覆蓋掉。
+```
+
+**使用情境大綱**
+隊伍與任務以 session 衍生名儲存在本機,team-name 是 `session-` 加 session ID 前 8 碼。team config 在 `~/.claude/teams/{team-name}/config.json`,task list 在 `~/.claude/tasks/{team-name}/`。兩者由 Claude Code 在 session 啟動時自動建立並持續更新;session 結束時 config 目錄會被移除,task list 目錄則保留在本機、永不上傳,供 resume 接續,保留期由 `cleanupPeriodDays` 控管(與 session transcript 共用同一設定)。
+
+**使用情境範例**
+你想知道隊伍的狀態檔放哪、會不會外傳。答案:config 在 `~/.claude/teams/session-xxxxxxxx/config.json`,任務在 `~/.claude/tasks/session-xxxxxxxx/`。session 收掉時 config 目錄自動清掉,但任務目錄留著(永遠只在本機、不上傳),所以隔天 resume 還找得到任務。若你發現舊任務目錄一直堆著,記得保留期是吃 `cleanupPeriodDays`,跟你管 session transcript 的那個設定是同一個。另外別手動去改 config,裡面是 runtime 狀態,下次更新會被蓋回去。
+
+---
+
+## Best practices:隊伍人數、每人任務量、spawn 給足細節、避免同檔、持續監看
+
+**指令怎麼下(範例)**
+```
+# 沒有對應指令,是平行作業的實務建議:
+# 1. 多數情境用 3-5 位隊友:平衡平行效益與協調成本,過多會邊際遞減
+# 2. 每位隊友約抓 5-6 個任務最順:不會太閒、也不會一直切換 context
+#    (例:15 個獨立任務,3 位隊友是好起點)
+# 3. spawn 時給足任務細節:隊友不繼承 lead 對話歷史,要把背景寫進 prompt
+# 4. 別讓兩位隊友改同一個檔案:會互相覆蓋,按檔案分工讓各人擁有不同檔
+# 5. 持續監看導正:定期看進度、把走偏的拉回、邊收邊彙整,別放生太久
+```
+
+**使用情境大綱**
+平行作業的實務建議:多數工作流用 3-5 位隊友最平衡(再多會邊際遞減);每位隊友約 5-6 個任務最有效率,15 個獨立任務配 3 人是好起點;spawn 時要把任務細節寫進 prompt(隊友不繼承 lead 對話歷史);兩位隊友不要改同一個檔以免互相覆蓋,改用按檔案分工;全程要持續監看、適時導正、邊做邊彙整。
+
+**使用情境範例**
+你有 15 個彼此獨立的小任務想平行做。照建議配 3 位隊友(每人約 5 個任務),而不是一口氣開 10 個,免得協調成本爆掉又邊際遞減。spawn 每位時把該負責的檔案與要求寫清楚,並刻意讓三人各自擁有不重疊的檔案集,避免兩人改到同一個檔互相蓋掉。開跑後你不放著不管,而是隔一陣子就掃面板看進度、把走錯方向的隊友拉回、把已完成的成果先彙整起來。
+
+---
+
+## 權限與成本:--dangerously-skip-permissions 傳染、權限冒泡、token 隨人數線性成長
+
+**指令怎麼下(範例)**
+```
+# 權限:隊友承襲 lead 的權限設定
+#   lead 若用 --dangerously-skip-permissions 啟動,所有隊友也都跳過權限
+claude --dangerously-skip-permissions   # 慎用:會傳染給每位隊友
+#
+#   隊友的權限請求會冒泡到 lead,逐一彈窗很煩
+#   建議事前在 permission 設定 pre-approve 常用操作,減少打斷
+#   (spawn 後可個別改某隊友的權限模式,但不能在 spawn 當下設定個別權限)
+
+# 成本:Agent Teams 比單一 session 明顯耗 token
+#   每位隊友各有 context window,token 用量隨「活躍隊友數」線性成長
+#   研究/審查/新功能值得;例行小事用單一 session 更省
+```
+
+**使用情境大綱**
+權限方面,隊友一律承襲 lead 的權限設定:若 lead 帶 `--dangerously-skip-permissions`,所有隊友都會跟著跳過權限,務必慎用;隊友的權限請求會冒泡回 lead,建議事前 pre-approve 常用操作以減少彈窗打斷(spawn 後可個別調整,但不能在 spawn 當下設定個別權限)。成本方面,Agent Teams 比單一 session 明顯耗 token,每位隊友各有 context window,用量隨活躍隊友數線性成長,例行小事用單一 session 更划算。
+
+**使用情境範例**
+你開隊伍跑重構,結果每位隊友每要動一次檔就向 lead 要權限,彈窗接連不斷。你先在 permission 設定把常用的編輯與測試指令 pre-approve,打斷就少很多。你一度想用 `--dangerously-skip-permissions` 一勞永逸,但想到這會傳染給每位隊友、等於全隊都不再過權限把關,風險太高就放棄。另外你發現 token 燒得比平常快,因為三位隊友各有 context、用量隨人數線性疊加,於是把例行小任務收回單一 session 做,只在研究審查這種值得平行的工作才開隊伍。
 
 ---
 

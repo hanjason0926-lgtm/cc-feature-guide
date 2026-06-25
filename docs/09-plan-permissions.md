@@ -38,8 +38,12 @@ claude --permission-mode plan
 - Approve and accept edits(核准並進 acceptEdits 模式)
 - Approve and review each edit manually(核准並逐筆人工審核 = default)
 - Keep planning with feedback(給回饋繼續規劃)
+- Refine with Ultraplan(改用 Ultraplan 在瀏覽器端審查、細修計畫)
 
 核准前想手動改計畫內容:按 Ctrl+G 用預設文字編輯器打開計畫直接編輯。
+
+啟用 showClearContextOnPlanAccept 設定後,上面每個核准選項都會多問一句:
+是否先清掉 planning context 再繼續(避免規劃階段的脈絡占用後續 token)。
 ```
 
 **使用情境大綱**
@@ -126,8 +130,21 @@ claude --permission-mode plan --allow-dangerously-skip-permissions
 
 **指令怎麼下(範例)**
 ```
-啟動時(需 v2.1.83+,且帳號符合條件):
+啟動時(需 v2.1.83+,且帳號符合下列所有條件):
 claude --permission-mode auto
+
+完整啟用條件(全部都要符合才能用):
+1. 方案:所有方案皆可。
+2. 管理員:Team / Enterprise 上,admin 需先在 Claude Code admin settings
+   (https://claude.ai/admin-settings/claude-code)開啟,使用者才能啟用;
+   admin 也可在 managed settings 設 permissions.disableAutoMode = "disable" 鎖死。
+3. 模型:
+   - Anthropic API 上:Claude Opus 4.6 以上,或 Sonnet 4.6。
+   - Amazon Bedrock / Google Vertex AI / Microsoft Foundry 上:只支援
+     Claude Opus 4.7 與 Opus 4.8。
+   - 不支援(任何 provider 皆然):Sonnet 4.5、Opus 4.5、Haiku、claude-3 系列。
+4. Provider:Anthropic API 預設可用;Bedrock / Vertex / Foundry 預設關閉,
+   需設 CLAUDE_CODE_ENABLE_AUTO_MODE 才會開(見下)。
 
 工作階段中:符合條件時 auto 會出現在 Shift+Tab 循環(排在 plan 之後),第一次切過去會跳 opt-in 提示。
 
@@ -151,6 +168,36 @@ claude --permission-mode auto
 
 **使用情境範例**
 你要 Claude 跑一個長任務:讀程式、裝 lock 檔裡宣告的相依套件、改本機檔、推到它自己開的分支。用 auto 模式它一路做不打斷你,但若它想 curl | bash、強推 main、git reset --hard 丟掉未提交變更,分類器會擋下。你可以在對話裡直接講「先不要 push,等我 review」,分類器會把這句當成封鎖訊號,直到你之後解除。連續被擋 3 次或累計 20 次,auto 會暫停回到逐次提示。
+
+---
+
+## disableAutoMode 設定(管理員封鎖 auto 模式)
+
+**指令怎麼下(範例)**
+```
+在 managed settings 的 permissions 區塊設定,把 auto 模式整個鎖死:
+{
+  "permissions": {
+    "disableAutoMode": "disable"
+  }
+}
+
+對應地,封鎖 bypassPermissions 模式用:
+{
+  "permissions": {
+    "disableBypassPermissionsMode": "disable"
+  }
+}
+
+兩者放 managed settings 最有意義(使用者/專案層蓋不掉);
+disableAutoMode 也會覆蓋 CLAUDE_CODE_ENABLE_AUTO_MODE,即使設了 enable 變數仍封鎖。
+```
+
+**使用情境大綱**
+管理員層級的開關,把 auto 模式從整個組織(或某台機器)拿掉,使用者再怎麼下旗標、設環境變數都開不起來。和封鎖 bypassPermissions 的 disableBypassPermissionsMode 成對。
+
+**使用情境範例**
+你是 DBA/IT,不希望團隊在連到生產相關環境的機器上用研究預覽性質的 auto 模式。在 managed settings 設 disableAutoMode 為 "disable",auto 就不會出現在 Shift+Tab 循環,也擋掉 defaultMode: auto 與 CLAUDE_CODE_ENABLE_AUTO_MODE。同一份檔再加 disableBypassPermissionsMode 為 "disable",連最危險的 bypassPermissions 也一併封死,只留 default、acceptEdits、plan、dontAsk 這些有把關的模式。
 
 ---
 
@@ -257,8 +304,21 @@ default → acceptEdits → plan → (回到 default)
 ```
 無需指令:在 default、acceptEdits、plan 模式下,寫入受保護路徑一律跳提示;auto 模式交給分類器;dontAsk 直接拒絕;只有 bypassPermissions 放行。
 
-受保護目錄含:.git、.claude(除 .claude/worktrees)、.vscode、.idea、.husky、.cargo、.devcontainer、.yarn、.mvn
-受保護檔含:.gitconfig、.npmrc、.mcp.json、.claude.json、各 shell rc 檔(.bashrc/.zshrc 等)
+受保護目錄(完整清單):
+.git、.config/git、.vscode、.idea、.husky、.cargo、.devcontainer、.yarn、.mvn、
+.claude(除 .claude/worktrees,那是 Claude 放自己 git worktree 的地方)
+
+受保護檔(完整清單):
+- 版本控制:.gitconfig、.gitmodules
+- shell rc:.bashrc、.bash_profile、.bash_login、.bash_aliases、.bash_logout、
+  .zshrc、.zprofile、.zshenv、.zlogin、.zlogout、.profile、.envrc
+- 套件管理:.npmrc、.yarnrc、.yarnrc.yml、.pnp.cjs、.pnp.loader.mjs、
+  .pnpmfile.cjs、bunfig.toml、.bunfig.toml
+- Bazel:.bazelrc、.bazelversion、.bazeliskrc
+- git hook 框架:.pre-commit-config.yaml、lefthook.yml、lefthook.yaml、
+  .lefthook.yml、.lefthook.yaml
+- 建置 wrapper:gradle-wrapper.properties、maven-wrapper.properties
+- 其他:.devcontainer.json、.ripgreprc、pyrightconfig.json、.mcp.json、.claude.json
 
 重點:settings 裡的 permissions.allow(如 Edit(.claude/**))不能預先放行受保護路徑寫入,因為安全檢查在 allow 規則之前執行。
 ```
@@ -268,3 +328,60 @@ default → acceptEdits → plan → (回到 default)
 
 **使用情境範例**
 你在 acceptEdits 模式讓 Claude 連續改程式,它需要動到 .claude/settings.json 或 .mcp.json 時還是會跳提示,不會被自動放行。會跳提示時,提示裡會多一個選項「Yes, and allow Claude to edit its own settings for this session」,選了之後該工作階段後續對 .claude/ 的寫入就不再每次問。這設計避免某個過寬的 allow 規則害你 .git 或 shell 設定被默默改掉。
+
+---
+
+## 額外工作目錄(additionalDirectories / --add-dir / /add-dir)
+
+**指令怎麼下(範例)**
+```
+啟動時臨時加一個目錄:
+claude --add-dir D:\git_project\shared-lib
+
+工作階段中加:
+/add-dir D:\git_project\shared-lib
+
+持久設定(settings.json):
+{
+  "permissions": {
+    "additionalDirectories": ["D:\\git_project\\shared-lib"]
+  }
+}
+```
+
+**使用情境大綱**
+三種方式都能讓 Claude 讀寫工作目錄以外的檔案(權限規則與目前模式照舊套用),但「會不會順便載入該目錄的 .claude 設定」不一樣:
+- --add-dir 與 /add-dir:除了檔案存取,還會載入該目錄的部分 .claude 設定(skills、subagents,settings.json 只認 enabledPlugins / extraKnownMarketplaces;CLAUDE.md 要設環境變數才載)。
+- settings 裡的 additionalDirectories:只授予檔案存取,完全不載入該目錄的任何 .claude 設定。
+
+**使用情境範例**
+你的主專案要參照隔壁一支共用函式庫的程式碼。臨時看一下用 /add-dir 把它加進來,連它 .claude/skills 裡的工具也能用。但如果你只是想讓某個固定的資料夾長期可讀可改,又不希望它的 skills/subagents 混進來,就寫進 settings 的 additionalDirectories:檔案能存取,設定不沾染。要真正把工作主目錄換過去(載入新目錄的 CLAUDE.md、--resume 從那裡找 session),那是 /cd,不是 /add-dir。
+
+---
+
+## 權限規則求值(deny / ask / allow 的優先與差別)
+
+**指令怎麼下(範例)**
+```
+求值順序固定:deny → ask → allow,第一個命中決定結果,規則精確度不影響順序。
+
+裸工具名 deny(把整個工具移出 context,Claude 連看都看不到):
+{ "permissions": { "deny": ["Bash"] } }
+
+帶 specifier 的 deny(工具還在,只擋符合的呼叫):
+{ "permissions": { "deny": ["Bash(rm *)"] } }
+
+ask 對 allow 也有優先權(命中 ask 就一定跳提示,即使有更精確的 allow):
+{
+  "permissions": {
+    "ask": ["Bash(git push *)"],
+    "allow": ["Bash(git push origin feature)"]
+  }
+}
+```
+
+**使用情境大綱**
+理解三件事:(1) 順序是 deny → ask → allow,先命中先決定,精確度不會讓更窄的規則插隊;(2) deny 寫裸工具名(如 Bash)會把工具整個拿掉,寫帶括號的 specifier(如 Bash(rm *))只擋符合那個 pattern 的呼叫、工具其餘用法照常;(3) ask 的優先權在 allow 之上,只要命中 ask 就跳提示,就算另有更精確的 allow 也一樣。
+
+**使用情境範例**
+你想完全不讓 Claude 碰 shell,就 deny 一條裸 Bash,它根本不會出現這個工具。若只想擋刪除類,改 deny Bash(rm *):Claude 仍能跑其他 Bash,只有 rm 開頭會被擋。另外你想「git push 一律先問我」,寫一條 ask Bash(git push *);就算你另外 allow 了 Bash(git push origin feature) 這條更精確的,因為 ask 贏 allow,push 到那個分支仍會跳提示。同理一條 deny Bash(aws *) 會擋掉所有 aws,即使另有更精確的 allow 也救不回來。

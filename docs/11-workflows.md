@@ -1,5 +1,24 @@
 # Workflow 多代理編排
 
+## 啟用前提:最低版本與可用方案
+
+**指令怎麼下(範例)**
+```
+# 確認版本(需 v2.1.154 以上,PowerShell):
+claude --version
+
+# Pro 方案:在 /config 的 Dynamic workflows 那一列開啟才會出現
+/config
+```
+
+**使用情境大綱**
+Dynamic workflows 需要 Claude Code v2.1.154 以上,且適用於所有付費方案,以及 Anthropic API、Amazon Bedrock、Google Cloud Vertex AI、Microsoft Foundry。Pro 方案預設沒開,要先到 /config 的 Dynamic workflows 那一列打開才用得到;Max、Team、Enterprise 直接可用。
+
+**使用情境範例**
+你是 Pro 方案,打了 `ultracode: ...` 卻沒反應。先 `claude --version` 確認在 v2.1.154 以上,再打 `/config` 找到 Dynamic workflows 那一列把它開起來,之後 ultracode 關鍵字與 /deep-research 就會生效。若你是走 Bedrock 或 Vertex 的企業環境,同樣支援,不必額外切供應商。
+
+---
+
 ## ultracode 關鍵字(單次觸發 workflow)
 
 **指令怎麼下(範例)**
@@ -48,15 +67,20 @@ run a workflow to migrate these 500 files to the new API
 
 # 進到 progress view 後的操作鍵:
 # ↑/↓ 選 phase 或 agent;Enter 或 → 鑽進去看 prompt/工具呼叫/結果
+# j/k 在 agent 細節內容過長時上下捲動
+# f 依狀態篩選選中 phase 的 agent 清單,再按一次循環切換(v2.1.186 起)
 # p 暫停或續跑;x 停掉選中的 agent(焦點在整個 run 時停整個 workflow)
 # r 重啟卡住的 agent;s 把這次的腳本存成指令;Esc 退一層
+
+# 不進 /workflows 也能監看:輸入框下方的 task panel 會出現一行進度摘要
+#   ↓ 把焦點移到 task panel;Enter 展開
 ```
 
 **使用情境大綱**
-workflow 在背景跑,session 仍可操作。用 /workflows 列出執行中與已完成的 run,選一個進 progress view 看每個 phase 的 agent 數、token 用量、耗時,並可暫停、停掉單一 agent、重啟卡住的 agent。
+workflow 在背景跑,session 仍可操作。用 /workflows 列出執行中與已完成的 run,選一個進 progress view 看每個 phase 的 agent 數、token 用量、耗時,並可暫停、停掉單一 agent、重啟卡住的 agent。agent 細節太長時用 j/k 捲動,phase 內 agent 太多時用 f 依狀態篩選(v2.1.186 起)。不想開 /workflows 也行:輸入框下方的 task panel 會顯示一行進度摘要,按 ↓ 聚焦、Enter 展開即可監看。
 
 **使用情境範例**
-你跑了一個跨整個 repo 的 bug sweep,想盯著花費。打 `/workflows`,用方向鍵選那個 run 按 Enter,看到它分成幾個 phase、每個 phase 幾個 agent、各用了多少 token。發現某個 agent 卡住就按 x 停它、或按 r 重啟;覺得整體 token 燒太兇就把焦點移到整個 run 按 x 直接停掉,已完成的 agent 結果不會白費。
+你跑了一個跨整個 repo 的 bug sweep,想盯著花費。打 `/workflows`,用方向鍵選那個 run 按 Enter,看到它分成幾個 phase、每個 phase 幾個 agent、各用了多少 token。某個 agent 的輸出很長,用 j/k 捲動細看;phase 裡 agent 太多,按 f 只留下還在跑或失敗的 agent。發現某個 agent 卡住就按 x 停它、或按 r 重啟;覺得整體 token 燒太兇就把焦點移到整個 run 按 x 直接停掉,已完成的 agent 結果不會白費。平常不想一直開 progress view,就看輸入框下方 task panel 那行摘要,需要細節時按 ↓ 聚焦再 Enter 展開。
 
 ---
 
@@ -74,6 +98,51 @@ Claude Code 內建的 workflow 指令,把一個問題從多個角度 fan-out 成
 
 **使用情境範例**
 你要查「Node v20 到 v22 的 permission model 改了什麼」,不想自己開十幾個分頁。打 `/deep-research What changed in the Node.js permission model between v20 and v22?`,授權後它在背景 fan-out 多角度搜尋、抓網頁互相比對,過程中你 session 還能繼續做別的事。跑完直接在對話收到一份每條結論都標明來源、且已剔除站不住腳說法的報告。
+
+---
+
+## 啟動前的互動式授權流程
+
+**指令怎麼下(範例)**
+```
+# 觸發 workflow 後,CLI 會先列出 planned phases,並提供這幾個選項:
+#   Yes, run it                                            → 直接開跑
+#   Yes, and don't ask again for <name> in <path>          → 開跑,且本專案這支 workflow 之後不再問
+#   View raw script                                        → 先看腳本再決定
+#   No                                                     → 取消
+#
+# 決定前的兩個操作鍵:
+#   Ctrl+G  在你的編輯器打開腳本
+#   Tab     在開跑前調整 prompt
+```
+
+**使用情境大綱**
+在 CLI 觸發 workflow 後,開跑前會跳出一張授權卡,先把 Claude 規劃的 phases 列給你看,再讓你選 Yes 開跑、選「don't ask again」記住這支 workflow、或先 View raw script 看內容。是否會看到這個提示取決於你的 permission mode:Default 與 accept edits 每次都問(除非你對該 workflow 勾過不再問);Auto 只在第一次啟動時問,任何 Yes 會把同意寫進 user settings 之後不再問,且 ultracode 開著時整個略過;Bypass permissions、claude -p、Agent SDK 則完全不問,直接開跑。
+
+**使用情境範例**
+你打了 `ultracode: audit every API endpoint under src/routes/ for missing auth checks`,CLI 跳出授權卡列出 phases。你想先確認 Claude 寫了什麼,按 Ctrl+G 在編輯器打開腳本讀一遍,覺得 prompt 想再補一句,回到卡片按 Tab 調整 prompt,然後選 Yes, run it 開跑。這支 review 你每條分支都會跑,於是改選 Yes, and don't ask again for ... in ...,本專案之後直接開跑不再問。若你平常切在 Bypass permissions 或在 CI 用 claude -p,根本不會看到這張卡,tool 呼叫照你設定的權限規則走。
+
+---
+
+## 子代理的執行權限(與 session 模式無關)
+
+**指令怎麼下(範例)**
+```
+# 不是指令,是 runtime 的權限規則,設計任務時心裡有數即可:
+#   workflow 生出的 subagent 一律跑 acceptEdits
+#   subagent 繼承你的 tool allowlist
+#   檔案編輯自動核准(不會中途問你)
+#   不在 allowlist 的 shell 指令 / web fetch / MCP 工具,仍可能中途跳提示
+#
+# 你的 permission mode 只控制「啟動前那張授權卡」,不影響 subagent 的執行權限
+# 長 run 避免中途卡權限:先把 agent 會用到的指令加進 allowlist 再開跑
+```
+
+**使用情境大綱**
+workflow 生出來的 subagent,不論你 session 當下是哪個 permission mode,一律以 acceptEdits 模式執行,並繼承你的 tool allowlist。檔案編輯會自動核准不打斷你;但若 agent 要跑的 shell 指令、web fetch 或 MCP 工具不在 allowlist 裡,仍可能在 run 中途跳出提示。session 的 permission mode 只決定啟動前那張授權卡會不會出現,跟 subagent 的執行權限是兩回事。
+
+**使用情境範例**
+你在 Default 模式下開了一個跨 repo 的 migration workflow,期間 subagent 改了上百個檔案都沒打斷你,因為它們跑在 acceptEdits、檔案編輯自動核准。但其中一個 phase 要跑 `npm run codemod`,而這個指令不在你的 allowlist,run 就在那裡停下來等你授權。為避免長 run 中途被卡,開跑前先把 agent 會用到的 shell 指令(以及需要的 web/MCP 工具)加進 allowlist,讓整個 run 一路跑到底。
 
 ---
 

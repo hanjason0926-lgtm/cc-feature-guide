@@ -21,17 +21,46 @@
   }
 }
 
-# 在 PreToolUse 是唯一能「擋下」工具的事件:
-# 腳本 exit 2 = 阻擋,並把 stderr 當作回饋給 Claude
-# 或 exit 0 印出 JSON 做結構化決策:
+# PreToolUse 屬於 permission-only 事件:不支援用 exit 2 阻擋
+# 要擋工具請 exit 0 並印出 JSON,permissionDecision 設 deny:
 # {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"理由"}}
+# 同樣方式可回 allow / ask / defer(詳見後面 permissionDecision 區塊)
 ```
 
 **使用情境大綱**
-在工具(Bash、Edit、Write 等)真正執行前先攔截檢查,可決定 allow/deny/ask,是擋危險操作最關鍵的事件。
+在工具(Bash、Edit、Write 等)真正執行前先攔截檢查。PreToolUse 是 permission-only 事件,不靠 exit 2 阻擋,而是 exit 0 印出 JSON 用 permissionDecision 決定 allow/deny/ask/defer,是擋危險操作最關鍵的事件。
 
 **使用情境範例**
-DBA 怕 Claude 在生產機亂下 Bash。設一個 PreToolUse + matcher "Bash" 的掛勾,腳本解析 tool_input.command,看到含 DROP TABLE 或 rm -rf 就 exit 2 擋下,Claude 收到 stderr 後改用唯讀查詢。即使在 bypassPermissions 模式下 deny 仍然生效,沒人能繞過。
+DBA 怕 Claude 在生產機亂下 Bash。設一個 PreToolUse + matcher "Bash" 的掛勾,腳本解析 tool_input.command,看到含 DROP TABLE 或 rm -rf 就 exit 0 並印出 permissionDecision deny 擋下,Claude 收到理由後改用唯讀查詢。要注意掛勾並非硬性強制(設計上 fail open,例如指令無法解析時掛勾仍會放行),不保證百分百硬擋;真要鎖死不可繞過的規則,請改用權限系統(permissions)而非只靠掛勾。
+
+---
+
+## PreToolUse 的 permissionDecision defer 與 updatedInput(放行前改寫輸入)
+
+**指令怎麼下(範例)**
+```
+# 掛勾 exit 0 印出 JSON,permissionDecision 可有四個值:
+
+# allow / deny / ask(同前)
+# defer:不強制決定,交回給後續權限流程與使用者照常處理
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"defer"}}
+
+# updatedInput:放行的同時改寫工具輸入,Claude 會用改過的輸入執行
+{"hookSpecificOutput":{
+  "hookEventName":"PreToolUse",
+  "permissionDecision":"allow",
+  "updatedInput":{"command":"npm run lint"}
+}}
+
+# defer 與 deny/allow/ask 的差別:defer 等於「我不下定論」,
+# 不像 deny 直接擋、也不像 allow 直接放,而是回到正常權限判斷
+```
+
+**使用情境大綱**
+permissionDecision 除了 allow/deny/ask,還有第四個值 defer(掛勾不做決定、交回正常權限流程)。另外可用 updatedInput 在放行前直接改寫工具輸入,把 Claude 要跑的指令或參數換成你要的版本。
+
+**使用情境範例**
+Claude 想跑 npm test,但你的專案實際指令是 npm run lint。設 PreToolUse 掛勾,判斷後回 permissionDecision allow 並帶 updatedInput 把 command 改成 npm run lint,Claude 就會用修正後的指令執行。若某些情況你不想由掛勾代為決定,回 defer 讓它走回原本的權限詢問流程即可。
 
 ---
 
@@ -91,7 +120,7 @@ DBA 怕 Claude 在生產機亂下 Bash。設一個 PreToolUse + matcher "Bash" �
 
 # Stop 無 matcher,每次 Claude 結束回應都觸發(使用者中斷不算)
 # 也可 exit 2 / {"decision":"block","reason":"還有事沒做"} 逼 Claude 繼續
-# 注意連續擋 8 次會被覆寫,腳本要檢查 stop_hook_active 欄位避免無限迴圈
+# 注意若每次都擋會造成無限迴圈,腳本要自行設好停止條件避免一直逼 Claude 繼續
 ```
 
 **使用情境大綱**
@@ -304,6 +333,91 @@ Claude Code 發出通知時觸發(例如要你批准權限、或閒置等你輸�
 
 ---
 
+## 其他事件概覽(Setup / PostToolUseFailure / PostToolBatch / PermissionRequest / PermissionDenied / SubagentStart)
+
+**指令怎麼下(範例)**
+```
+// .claude/settings.json(用 PostToolUseFailure 記錄失敗工具呼叫)
+{
+  "hooks": {
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/log-failure.ps1\""
+          }
+        ]
+      }
+    ]
+  }
+}
+
+# Setup:只在 print 模式(-p)搭配 --init-only / --init / --maintenance 才觸發
+#   正常啟動不會跑;matcher 為 init / maintenance,用來一次性裝相依套件
+# PostToolUseFailure:工具呼叫「失敗」後觸發(工具已執行,無法擋),適合清理/記錄
+# PostToolBatch:一整批平行工具呼叫都結束、下一次 model call 之前觸發
+#   可擋(decision block 或 exit 2),會在下一輪模型呼叫前中止代理迴圈
+# PermissionRequest:與 PreToolUse 同屬 permission-only 事件,用 JSON decision 控制
+# PermissionDenied:工具被自動分類器拒絕後觸發(無法擋),回 {"retry":true} 可讓模型重試
+# SubagentStart:子代理被建立時觸發(無法擋),matcher 可填 general-purpose / Explore / Plan / 自訂代理名
+```
+
+**使用情境大綱**
+除了常用事件,還有一組覆蓋特殊時機的事件:Setup(init/maintenance 一次性設定)、PostToolUseFailure(工具失敗後)、PostToolBatch(整批工具跑完、下一次模型呼叫前,可擋)、PermissionRequest(權限請求,permission-only)、PermissionDenied(被拒後可建議重試)、SubagentStart(子代理啟動)。
+
+**使用情境範例**
+你想在 Bash 工具失敗時自動記錄上下文方便事後追。設 PostToolUseFailure + matcher "Bash",一失敗就跑腳本把指令與錯誤寫進日誌。若想在 Claude 一次平行跑多個工具後、進下一輪推理前做收口檢查,則用 PostToolBatch 並在不合格時回 decision block 中止迴圈;子代理一被開出來就想記一筆,用 SubagentStart 即可。
+
+---
+
+## CwdChanged / FileChanged 事件(目錄切換 / 檔案變動時觸發)
+
+**指令怎麼下(範例)**
+```
+// .claude/settings.json(切目錄就重載 direnv;監看 .env 變動)
+{
+  "hooks": {
+    "CwdChanged": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -Command \"& direnv export powershell | Out-File -Append $env:CLAUDE_ENV_FILE\""
+          }
+        ]
+      }
+    ],
+    "FileChanged": [
+      {
+        "matcher": ".env|.envrc",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/reload-env.ps1\""
+          }
+        ]
+      }
+    ]
+  }
+}
+
+# CwdChanged:工作目錄改變(例如 cd)時觸發,無 matcher,常配合 direnv
+#   可寫入 $CLAUDE_ENV_FILE 把環境變數帶給後續 Bash
+# FileChanged:session 期間監看磁碟上指定檔案,有變動就觸發
+#   matcher 填要監看的「實際檔名」(如 .env|.envrc),不走一般 matcher 規則
+#   要監看的路徑需在 SessionStart 掛勾輸出的 watchPaths(絕對路徑陣列)宣告
+```
+
+**使用情境大綱**
+CwdChanged 在工作目錄改變時觸發(無 matcher),適合切目錄就重載環境;FileChanged 則監看磁碟上指定檔案的變動,matcher 填實際檔名、且要監看的路徑需透過 SessionStart 輸出的 watchPaths 宣告,用來在設定檔變動時做重載之類的副作用。
+
+**使用情境範例**
+你的專案靠 .env 控制設定,改了之後想讓 Claude 後續的 Bash 立刻吃到新值。先在 SessionStart 掛勾輸出 watchPaths 把 .env 的絕對路徑列進去,再設 FileChanged + matcher ".env|.envrc",檔案一變就跑 reload-env.ps1 重新載入;搭配 CwdChanged 在每次 cd 切目錄時用 direnv export 寫進 $CLAUDE_ENV_FILE,目錄與檔案兩種變動都能即時反映到環境。
+
+---
+
 ## matcher 過濾(工具名/事件子類型)
 
 **指令怎麼下(範例)**
@@ -354,8 +468,10 @@ matcher 決定掛勾何時觸發:工具事件用工具名,其他事件用各自�
 }
 
 # if 用權限規則語法,如 Bash(git *)、Edit(*.ts)
-# 需 Claude Code v2.1.85 以上;只支援工具類事件
+# 只在工具類事件評估:PreToolUse / PostToolUse / PostToolUseFailure
+#   / PermissionRequest / PermissionDenied;其他事件設了 if 的掛勾不會跑
 # 比 matcher 更細:matcher 只看工具名,if 連參數一起看
+# 注意 if 是 best-effort:指令無法解析時會 fail open 照跑,要硬擋請用權限系統
 ```
 
 **使用情境大綱**
@@ -479,8 +595,8 @@ command 掛勾有兩種寫法:有 args 走 exec form 直接 spawn(免 shell 引�
   "timeout": 120
 }
 
-# prompt 預設用 Haiku,回 {"ok":true/false,"reason":"..."}
-# agent 可動用工具、預設 timeout 60 秒、最多 50 輪
+# prompt 預設用較快的小模型,可用 model 欄位指定模型;回 {"ok":true/false,"reason":"..."}
+# agent 可動用工具(Read/Grep/Glob)、預設 timeout 60 秒,屬實驗性功能可能變動
 ```
 
 **使用情境大綱**
@@ -523,6 +639,82 @@ command 掛勾有兩種寫法:有 args 走 exec form 直接 spawn(免 shell 引�
 
 **使用情境範例**
 團隊想集中記錄所有人 Claude Code 的工具使用以利稽核。設 PostToolUse 的 type http 掛勾,把每次工具事件 POST 到內部 logging 服務,Authorization 用 allowedEnvVars 帶 token,所有成員的工具呼叫都進同一個稽核流。
+
+---
+
+## type mcp_tool(直接呼叫指定 MCP server 的 tool)
+
+**指令怎麼下(範例)**
+```
+// .claude/settings.json(改檔前先叫 MCP server 做安全掃描)
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "my_server",
+            "tool": "security_scan",
+            "input": { "file_path": "${tool_input.file_path}" }
+          }
+        ]
+      }
+    ]
+  }
+}
+
+# server(必填):已連線的 MCP server 名稱,掛勾不會幫你觸發 OAuth 或連線
+# tool(必填):要呼叫該 server 上的哪個 tool
+# input(選填):傳給 tool 的參數,字串值支援 ${...} 代換,
+#   例如 "${tool_input.file_path}" 會帶入這次工具輸入的檔案路徑
+# tool 回傳的文字若是合法 JSON 輸出就當決策處理,否則當純文字顯示
+# server 沒連線或 tool 回 isError 時:產生非阻擋性錯誤,流程照常繼續
+```
+
+**使用情境大綱**
+type mcp_tool 讓掛勾直接呼叫某個已連線 MCP server 上的 tool(例如 security_scan),並可用 ${tool_input.file_path} 之類的代換把當下工具輸入帶進去,等於把判斷邏輯交給 MCP 工具而不用自己寫 shell 腳本。
+
+**使用情境範例**
+你有一個內部 MCP server 提供 security_scan 工具。設 PreToolUse + matcher "Edit|Write" 的 type mcp_tool 掛勾,server 填 my_server、tool 填 security_scan,input 帶 "${tool_input.file_path}",這樣 Claude 每次要改檔前都先讓 security_scan 掃過該檔;掃描結果若回合法 JSON 即被當成 allow/deny 決策,server 沒連線時也只是非阻擋錯誤、不會卡住整個流程。
+
+---
+
+## async / asyncRewake(背景跑不阻塞 / exit 2 喚醒 Claude)
+
+**指令怎麼下(範例)**
+```
+// .claude/settings.json(背景跑長檢查,有問題再喚醒 Claude)
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/long-check.ps1\"",
+            "async": true,
+            "asyncRewake": true
+          }
+        ]
+      }
+    ]
+  }
+}
+
+# async = true:掛勾丟到背景跑,不阻塞 Claude 當下的流程
+# asyncRewake = true:背景跑、且當掛勾 exit 2 時喚醒 Claude
+#   此時掛勾的 stderr(若空則用 stdout)會以 system reminder 丟給 Claude
+# 適合慢速檢查:平常不擋路,只有真的發現問題才回頭打斷 Claude
+```
+
+**使用情境大綱**
+command 掛勾可加 async 讓它背景執行不阻塞 Claude;再加 asyncRewake 則在背景掛勾 exit 2 時把它的輸出當 system reminder 喚醒 Claude,適合跑得慢、又不想每次都卡住流程的檢查。
+
+**使用情境範例**
+你有一支完整測試或安全掃描要跑好幾十秒,放同步掛勾每次改檔都要等很煩。改成 async true + asyncRewake true 丟背景跑,平常 Claude 照常繼續工作;一旦背景檢查發現問題 exit 2,它的 stderr 就會以 system reminder 喚醒 Claude,讓它即時回頭修。
 
 ---
 

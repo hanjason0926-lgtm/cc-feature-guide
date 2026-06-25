@@ -1,5 +1,33 @@
 # Skills 技能
 
+## 每個 session 內建的 bundled skills
+
+**指令怎麼下(範例)**
+```
+# 每個 session 預設就有這幾個內建技能,直接打斜線就能用:
+/code-review
+/batch
+/debug
+/loop
+/claude-api
+
+# 另外三個「跑起來、驗證 app」的內建技能需要 Claude Code v2.1.145 以上:
+/run                 # 啟動並操作你的 app,實際看到改動生效
+/verify              # build 並執行 app,確認改動真的有效,不退回只跑測試
+/run-skill-generator # 教 /run 與 /verify 如何 build 與啟動你的專案
+
+# 想全部關掉內建技能,在 settings 設:
+# { "disableBundledSkills": true }
+```
+
+**使用情境大綱**
+Claude Code 內建一組 bundled skills,每個 session 預設都在,除非用 disableBundledSkills 設定關閉。它們和一般技能用法相同(打 / 加技能名)。與多數直接執行固定邏輯的內建指令不同,bundled skills 是 prompt-based:給 Claude 詳細指示,讓它用自己的工具來編排工作。/run、/verify、/run-skill-generator 三者需 v2.1.145 以上;/run 與 /verify 免設定就能用(自動從專案型態、README、package.json、Makefile 推斷啟動方式),/run-skill-generator 則把跑起來的步驟記成專案技能(放在 .claude/skills/run-<name>/),之後不必每次重新摸索。
+
+**使用情境範例**
+你改完一段程式想確認真的有效。先打 /verify,它會 build 並跑你的 app,而不是只看單元測試是否綠燈;若是需要資料庫、env 檔或多步 build 的專案,先跑一次 /run-skill-generator 把安裝指令、環境變數、啟動腳本記成 run-<name> 技能 commit 進 repo,之後團隊裡任何 agent 跑 /run、/verify 都照同一份食譜。若你的環境完全不想要這些內建技能(例如有自家同名流程),就在 settings 設 disableBundledSkills: true 一次關掉。
+
+---
+
 ## 用 /<skill-name> 直接觸發技能
 
 **指令怎麼下(範例)**
@@ -78,6 +106,37 @@ $env:USERPROFILE\.claude\skills\<skill-name>\SKILL.md
 
 **使用情境範例**
 你的團隊有一套固定的 MSSQL 上線檢查清單。把它放在專案的 .claude\skills\db-deploy-check\SKILL.md 並 commit 進 repo,同事 clone 下來打 /db-deploy-check 就有一樣的流程。你個人慣用的 /summarize-changes 則放在 ~/.claude/skills,跨所有專案都能用,兩者互不衝突。
+
+---
+
+## custom commands 已併入 skills(.claude/commands/ 與 .claude/skills/ 等價)
+
+**指令怎麼下(範例)**
+```
+# 以下兩種寫法都會建立同一個 /deploy 指令,行為相同:
+
+# 1) 舊式 custom command(單一檔案):
+#    .claude/commands/deploy.md
+#    ---
+#    description: Deploy the application to production
+#    disable-model-invocation: true
+#    ---
+#    Deploy the application:
+#    1. Run the test suite
+#    2. Build and push
+
+# 2) 新式 skill(一個目錄含 SKILL.md):
+#    .claude/skills/deploy/SKILL.md   (內容、frontmatter 同上)
+
+# 呼叫方式都一樣:
+/deploy
+```
+
+**使用情境大綱**
+custom commands 已併入 skills:.claude/commands/deploy.md 與 .claude/skills/deploy/SKILL.md 都會建立 /deploy 且行為相同。你既有的 .claude/commands/ 檔案仍然可用,且支援相同的 frontmatter。差別在於 skill 多了選用功能:可放 supporting files 的目錄、能控制由你或 Claude 觸發、以及讓 Claude 在相關時自動載入。command 檔的指令名取自去副檔名的檔名(deploy.md 對應 /deploy)。同名衝突時 skill 優先。
+
+**使用情境範例**
+你 repo 裡早就有一個 .claude/commands/deploy.md,團隊用 /deploy 上線多年,升級後它照常運作,不必改寫。某天你想讓這個流程帶 supporting files 與更精準的自動觸發,就把它搬成 .claude/skills/deploy/SKILL.md(frontmatter 照舊)。若兩者一時並存、名字都叫 deploy,Claude Code 會以 skill 版本為準,讓你能漸進遷移而不必一次刪光舊檔。
 
 ---
 
@@ -192,6 +251,86 @@ Skill 是一段可被你或 Claude 觸發的指令/知識,預設在主對話 inl
 
 ---
 
+## 具名參數(frontmatter arguments + $name 與 argument-hint)
+
+**指令怎麼下(範例)**
+```
+# 在 frontmatter 用 arguments 宣告具名位置參數,本體就能用 $name 取用。
+# Names map to positions in order:arguments:[issue, branch] → $issue=第一個、$branch=第二個
+# ---
+# name: fix-issue
+# description: Fix a GitHub issue on a branch
+# argument-hint: [issue] [branch]
+# arguments: [issue, branch]
+# ---
+# Fix issue #$issue on branch $branch following our coding standards.
+
+# 呼叫(順序對應宣告順序):
+/fix-issue 123 hotfix/login
+
+# arguments 也接受空白分隔字串:
+# arguments: issue branch
+```
+
+**使用情境大綱**
+arguments frontmatter 宣告具名位置參數,本體用 $name 取代,名稱依宣告順序對應參數位置(arguments:[issue, branch] 時 $issue 展開為第一個參數、$branch 為第二個)。可寫成 YAML list 或空白分隔字串。另有 argument-hint 欄位:在 autocomplete 時提示預期參數(例如 [issue-number] 或 [filename] [format]),純粹是輸入提示,不影響取值。多字詞參數仍要用引號包成單一參數。
+
+**使用情境範例**
+你把 /fix-issue 改成具名版:frontmatter 設 argument-hint: [issue] [branch]、arguments: [issue, branch],本體寫「Fix issue #$issue on branch $branch」。打 /fix-issue 時編輯器會用 argument-hint 提示你該補哪兩個參數;送出 /fix-issue 123 hotfix/login 後 $issue=123、$branch=hotfix/login,比起靠 $0/$1 記位置更不容易搞錯順序。
+
+---
+
+## 用 paths 限定技能只在處理特定檔案時自動載入
+
+**指令怎麼下(範例)**
+```
+# paths 用 glob 限定:只有當 Claude 在處理「符合這些路徑」的檔案時才自動載入。
+# ---
+# name: sql-conventions
+# description: SQL style and review rules for this project
+# paths: ["**/*.sql", "db/**"]
+# ---
+# When editing SQL files in this project:
+# - 一律用具名約束、避免 SELECT *
+# - migration 要可回滾
+
+# paths 也接受逗號分隔字串:
+# paths: src/**/*.ts, packages/**/*.tsx
+```
+
+**使用情境大綱**
+paths frontmatter 用 glob pattern 限定技能何時被自動觸發:設定後,Claude 只在處理符合這些 pattern 的檔案時才會自動載入該技能。可寫成逗號分隔字串或 YAML list,格式與 path-specific rules 相同。手動打 /<技能名> 不受此限。
+
+**使用情境範例**
+你的 repo 同時有前端 TypeScript 與一堆 .sql migration。你寫了一份只跟 SQL 有關的 sql-conventions 技能,但不希望 Claude 在改 React 元件時也把它拉進 context。frontmatter 設 paths: ["**/*.sql", "db/**"],之後只有當 Claude 真的在動 .sql 或 db/ 底下的檔案時才自動載入這份規則,改前端時保持 context 乾淨。
+
+---
+
+## 技能啟用時切換 model 與 effort
+
+**指令怎麼下(範例)**
+```
+# model:技能啟用時改用指定模型,只在「當前回合」有效,不寫進 settings,下一個 prompt 恢復 session 模型。
+# 接受與 /model 相同的值,或用 inherit 維持目前模型。
+# ---
+# name: deep-refactor
+# description: Large multi-file refactor
+# model: opus
+# effort: high
+# ---
+# Refactor $ARGUMENTS carefully across all affected files.
+
+# effort 可選:low / medium / high / xhigh / max(實際可用等級依模型而定),預設沿用 session。
+```
+
+**使用情境大綱**
+model 欄位:技能啟用時切換模型,override 只在當前回合有效、不會存進 settings,下一個 prompt 會回到 session 模型;接受與 /model 相同的值,或 inherit 維持目前模型(若該值被組織的 availableModels 允許清單排除則不採用,session 保持原模型)。effort 欄位:技能啟用時的思考強度,override session 設定,選項為 low / medium / high / xhigh / max,實際可用等級依模型而定,預設沿用 session。
+
+**使用情境範例**
+你有一個 /deep-refactor 技能要跨多檔大改,平常 session 跑較快的模型就好,但這個流程你想臨時拉高品質。frontmatter 設 model: opus、effort: high,打 /deep-refactor 那一回合就用 opus 加高 effort 跑;回合結束、你下一句話又回到原本的 session 模型與 effort,不必手動切回去,也不會污染設定檔。
+
+---
+
 ## 動態注入即時 context(!`command` 與 ```! 區塊)
 
 **指令怎麼下(範例)**
@@ -218,6 +357,25 @@ $env:CLAUDE_CODE_USE_POWERSHELL_TOOL = "1"
 
 **使用情境範例**
 你的 /pr-summary 技能用 !`gh pr diff`、!`gh pr view --comments` 把 PR 的 diff 與留言在送給 Claude 前就抓好內嵌進 prompt,Claude 拿到的是完整 PR 資料直接做摘要。在你的 Windows + PowerShell 環境,若指令需要走 PowerShell,記得 frontmatter 設 shell: powershell 並設定 $env:CLAUDE_CODE_USE_POWERSHELL_TOOL = "1"。
+
+---
+
+## 用 disableSkillShellExecution 關閉技能內的 !command 執行
+
+**指令怎麼下(範例)**
+```
+# 在 settings 設定關閉「技能與 custom commands 內的 !command 前處理執行」:
+# { "disableSkillShellExecution": true }
+
+# 關閉後,每個 !`command` / ```! 區塊不會被執行,而是被取代成:
+# [shell command execution disabled by policy]
+```
+
+**使用情境大綱**
+disableSkillShellExecution 設定為 true 後,會關閉來自 user、project、plugin 或 additional-directory 來源的技能與 custom commands 內的 !`command` 前處理執行;每個指令不會被執行,而是被替換成 [shell command execution disabled by policy]。bundled 與 managed 技能不受影響。這個設定最適合放在 managed settings,讓使用者無法自行覆寫。
+
+**使用情境範例**
+公司政策不允許隨手 clone 的 repo 內藏的技能在你電腦上自動跑 shell 指令。IT 在 managed settings 設 disableSkillShellExecution: true,之後任何專案技能裡的 !`...` 都不會執行,只會原地留下「disabled by policy」字樣,既擋掉夾帶的危險指令,使用者也無法在自己的 settings 把它打開。官方提供的 bundled 與 managed 技能則照常運作。
 
 ---
 
@@ -320,6 +478,31 @@ $env:SLASH_COMMAND_TOOL_CHAR_BUDGET = "20000"
 
 **使用情境範例**
 你問「幫我看這次改了什麼」但 Claude 沒用你的技能。先在對話打「What skills are available?」確認它有載入;沒看到就用 claude --debug 啟動看是不是 frontmatter YAML 寫壞(YAML 壞掉時 /summarize-changes 還能手動跑,但 Claude 沒有 description 可比對)。若是技能太多導致描述被砍,跑 /doctor 看哪些被截短,再用 $env:SLASH_COMMAND_TOOL_CHAR_BUDGET = "20000" 拉高預算。
+
+---
+
+## when_to_use 欄位與 description 字元上限(maxSkillDescriptionChars)
+
+**指令怎麼下(範例)**
+```
+# when_to_use:補充 Claude 何時該觸發的線索(觸發詞、範例請求),會接在 description 後面。
+# ---
+# name: summarize-changes
+# description: Summarizes uncommitted changes and flags anything risky.
+# when_to_use: 當使用者問「我改了什麼」、想要 commit message、或要 review diff 時
+# ---
+
+# description + when_to_use 在技能清單中合計上限 1,536 字元,超過會被截斷,所以把最關鍵的使用情境寫在最前面。
+
+# 要調整這個上限,在 settings 設(注意這與整體預算的 skillListingBudgetFraction 不同):
+# { "maxSkillDescriptionChars": 2000 }
+```
+
+**使用情境大綱**
+when_to_use 欄位提供「何時觸發」的額外 context(觸發詞或範例請求),會附加在 description 之後,並一起算進 1,536 字元上限。為了省 context,技能清單中每個項目的 description 與 when_to_use 合計被截斷在 1,536 字元,因此關鍵使用情境要放最前面。這個上限可用 maxSkillDescriptionChars 設定調整;它跟控制整體清單預算的 skillListingBudgetFraction / SLASH_COMMAND_TOOL_CHAR_BUDGET 是不同的旋鈕。
+
+**使用情境範例**
+你的 db-deploy-check 技能 description 很長,常被砍到關鍵詞不見、Claude 因此不觸發。你把最重要的「上線前檢查 MSSQL 變更」放到 description 開頭,把一堆觸發詞例句(「要上 prod」「deploy 前檢查」)挪到 when_to_use。若內容真的必要又確定超過 1,536 字元,就在 settings 把 maxSkillDescriptionChars 調高,讓這份技能保留完整描述,而不是去動全域的清單預算。
 
 ---
 

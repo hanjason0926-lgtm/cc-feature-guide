@@ -50,7 +50,7 @@ Get-Content build-error.txt | claude -p "explain root cause" | Out-File output.t
 ```
 
 **使用情境大綱**
-Headless 模式會讀 stdin,因此可以把任何指令輸出或檔案內容用管線餵進去,再把回答導向到檔案,像一般 CLI 工具一樣串接(注意上限 10MB)。
+Headless 模式會讀 stdin,因此可以把任何指令輸出或檔案內容用管線餵進去,再把回答導向到檔案,像一般 CLI 工具一樣串接。官方對輸入大小沒有明訂固定上限;真正記載的硬限制是在背景工作:背景任務輸出超過 5GB 會被自動終止,並在 stderr 留下說明。
 
 **使用情境範例**
 某次建置紅了一大串錯誤,你把 build-error.txt 用 Get-Content 管線丟給 claude -p 要它精簡講出根因,並 Out-File 存成報告貼到工單裡,不必自己逐行讀 log。
@@ -101,6 +101,29 @@ claude -p "Continue that review" --resume $sid
 
 ---
 
+## 命名工作階段 --name / -n(搭配 /rename)
+
+**指令怎麼下(範例)**
+```
+# 啟動時就給這次工作階段一個顯示名稱
+claude -n "my-feature-work"
+claude --name "auth-refactor"
+
+# 之後用同一個名稱續接
+claude --resume auth-refactor
+
+# 互動中途改名(在 Claude 提示列輸入)
+/rename
+```
+
+**使用情境大綱**
+--name(-n)為工作階段設一個顯示名稱:會出現在 /resume 選單與終端機標題,之後就能用 claude --resume <name> 用名字續接(這正是上面 --resume 用名稱續接的來源)。若一開始沒命名或想改名,在互動中用 /rename 即可中途更名,改後的名字也會顯示在提示列上。
+
+**使用情境範例**
+你今天要重構登入流程,啟動就下 claude -n "auth-refactor" 把這條對話命名好,終端機標題立刻看得出在做什麼;明天回來直接 claude --resume auth-refactor 接續。做到一半發現範圍其實涵蓋整個權限模組,於是在提示列打 /rename 改成更貼切的名字。
+
+---
+
 ## 續接時另開分支 --fork-session
 
 **指令怎麼下(範例)**
@@ -114,6 +137,25 @@ claude --resume abc123 --fork-session
 
 **使用情境範例**
 一條既有對話已經把背景建好了,你想拿同樣脈絡試一個比較激進的改法但不想覆蓋原紀錄,於是用 --resume abc123 --fork-session 分岔出新 session 來試。
+
+---
+
+## 依 PR 續接工作階段 --from-pr
+
+**指令怎麼下(範例)**
+```
+# 用 PR 編號續接與該 PR 連結的工作階段
+claude --from-pr 123
+
+# 也接受完整 PR / MR URL(GitHub、GitHub Enterprise、GitLab、Bitbucket)
+claude --from-pr https://github.com/org/repo/pull/123
+```
+
+**使用情境大綱**
+--from-pr 續接「與某個 Pull Request 連結」的工作階段;當初由 Claude 建立該 PR 時就會自動建立連結。可接受 PR 編號,或 GitHub / GitHub Enterprise 的 PR URL、GitLab 的 merge request URL、Bitbucket 的 pull request URL。
+
+**使用情境範例**
+幾天前 Claude 幫你開了一條 PR,現在 reviewer 留了修改意見,你不想翻 session ID,直接 claude --from-pr 123 從那條 PR 連回原本的對話脈絡繼續處理回饋。
 
 ---
 
@@ -153,6 +195,24 @@ claude --fallback-model sonnet,haiku
 
 ---
 
+## 設定思考強度 --effort
+
+**指令怎麼下(範例)**
+```
+# 為這次工作階段設定 effort level(可用等級依模型而定)
+claude --effort high
+claude --effort low
+claude --effort max
+```
+
+**使用情境大綱**
+--effort 設定本次工作階段的 effort level(思考強度),選項為 low、medium、high、xhigh、max,實際可用的等級依模型而定;它會覆蓋設定檔的 effortLevel,且只作用於這次、不會持久化。簡單任務調低省額度,難題調高換更深入推理。
+
+**使用情境範例**
+一般查資料表結構之類的小事你用 --effort low 快快帶過省成本;碰到一個牽連多張表的死鎖分析,你改用 --effort high 讓它多花心思推敲根因,問完即恢復,不影響日後預設。
+
+---
+
 ## 跳過權限提示 --dangerously-skip-permissions
 
 **指令怎麼下(範例)**
@@ -182,7 +242,7 @@ claude --permission-mode acceptEdits
 claude --permission-mode dontAsk
 
 # headless 鎖定 CI 用 dontAsk
-claude -p "Apply the lint fixes" --permission-mode acceptEdits
+claude -p "Apply the lint fixes" --permission-mode dontAsk
 ```
 
 **使用情境大綱**
@@ -212,6 +272,29 @@ claude --tools "Bash,Edit,Read"
 
 **使用情境範例**
 你要 Claude 自動跑測試並修掉失敗,於是 --allowedTools "Bash,Read,Edit" 讓它能執行測試與改檔不被打斷;另一個只給它讀的場景則用 --allowedTools "Read" 把它鎖成唯讀分析。
+
+---
+
+## 拒絕工具 --disallowedTools / --disallowed-tools
+
+**指令怎麼下(範例)**
+```
+# bare name:把整個工具移出 model 的 context(它根本看不到)
+claude -p "查一下這支腳本的風險" --disallowedTools "Edit"
+
+# bare name 通配:* 移除所有工具;mcp__* 移除所有 MCP 工具
+claude -p "唯讀分析" --disallowedTools "Edit,Bash"
+claude --disallowedTools "mcp__*"
+
+# scoped:工具仍可用,只擋符合的呼叫(注意 * 前要有空格)
+claude --disallowedTools "Bash(rm *)"
+```
+
+**使用情境大綱**
+--disallowedTools 是拒絕規則,行為依寫法分兩種:bare name(如 "Edit"、"*"、"mcp__*")會把整個符合的工具從 model 的 context 整個移出,等於 Claude 看不到也不能用;scoped rule(如 Bash(rm *))則保留工具可用,只拒絕符合該模式的呼叫。要整體限制可用工具用 --tools,要擋特定危險指令用 scoped 的 --disallowedTools。
+
+**使用情境範例**
+你在生產 DB Server 上跑一次性查詢,想徹底斷掉它改檔的能力,於是 --disallowedTools "Edit" 直接把 Edit 移出 context;同時保留 Bash 讓它能跑唯讀查詢,但加 --disallowedTools "Bash(rm *)" 把刪檔這類呼叫擋掉,工具還在但危險動作下不去。
 
 ---
 
@@ -349,6 +432,28 @@ claude --add-dir ../apps ../lib
 
 ---
 
+## 覆蓋設定 --settings / 控制載入來源 --setting-sources
+
+**指令怎麼下(範例)**
+```
+# 指定一個 settings JSON 檔來覆蓋本次設定
+claude --settings ./ci-settings.json
+
+# 用 inline JSON 字串直接覆蓋
+claude --settings '{"permissions":{"defaultMode":"plan"}}'
+
+# 只載入指定的設定來源(逗號分隔:user / project / local)
+claude --setting-sources user,project
+```
+
+**使用情境大綱**
+--settings 接一個 settings JSON 檔路徑或 inline JSON 字串,你在這裡設的鍵會覆蓋本次工作階段裡 settings.json 同名鍵,沒寫到的鍵仍沿用檔案值。--setting-sources 則用逗號分隔控制要載入哪些設定來源(user、project、local),沒列到的來源這次就不載入,常用來在 CI 或腳本裡確保只吃你指定的設定、排除個人或本機殘留設定。
+
+**使用情境範例**
+你的 CI 想固定用一份受控設定,於是 --settings ./ci-settings.json 把權限模式與工具規則一次蓋掉,不受各台 runner 的 settings.json 影響;再加 --setting-sources project 只讀專案層設定,排除某位同事 user 層的個人 hook,讓每次跑的結果可重現。
+
+---
+
 ## 載入 MCP 設定 --mcp-config / --strict-mcp-config
 
 **指令怎麼下(範例)**
@@ -400,6 +505,28 @@ claude -p "query" --output-format stream-json --verbose --include-partial-messag
 
 **使用情境範例**
 你在 debug 一個 headless 流程為何中途卡住,改用 --output-format stream-json --verbose --include-partial-messages 把每個事件都吐出來,逐筆看它到底停在哪個工具呼叫。
+
+---
+
+## 除錯模式 --debug / --debug-file
+
+**指令怎麼下(範例)**
+```
+# 開啟除錯模式,可用分類過濾(逗號分隔)
+claude --debug "api,mcp"
+
+# 用驚嘆號排除某些分類
+claude --debug "!statsig,!file"
+
+# 把除錯日誌寫到指定檔案(會自動啟用除錯模式)
+claude --debug-file /tmp/claude-debug.log
+```
+
+**使用情境大綱**
+--debug 開啟除錯模式並可帶分類過濾字串(如 "api,hooks"),也能用 ! 前綴排除雜訊分類;--debug-file 把除錯日誌寫到指定路徑,會隱含啟用除錯模式,並優先於 CLAUDE_CODE_DEBUG_LOGS_DIR。用來追 API 請求、MCP 連線或 hook 等底層行為。
+
+**使用情境範例**
+你懷疑某個 MCP server 連不上,於是用 claude --debug "api,mcp" 只看 API 與 MCP 相關的除錯訊息,過濾掉其他雜訊;為了事後翻查,再加 --debug-file ./mcp-debug.log 把整段日誌落地成檔案附到工單。
 
 ---
 
@@ -466,6 +593,25 @@ claude stop 7c5dcf5d
 
 ---
 
+## 指定 / 動態定義代理 --agent / --agents
+
+**指令怎麼下(範例)**
+```
+# 指定本次工作階段要用的既有代理
+claude --agent my-custom-agent
+
+# 用 JSON 動態定義一個自訂子代理(欄位同 subagent frontmatter,另加 prompt)
+claude --agents '{"reviewer":{"description":"Reviews code","prompt":"You are a code reviewer"}}'
+```
+
+**使用情境大綱**
+--agent 為當前工作階段指定一個既有代理(會覆蓋 agent 設定);--agents 則用 JSON 即時定義自訂子代理,欄位沿用 subagent frontmatter 的名稱,另加一個 prompt 欄位放代理指示。不必先建檔就能在啟動時臨時定義專用代理。
+
+**使用情境範例**
+你想讓這次對話直接以既有的維運審查代理開場,於是 claude --agent ops-reviewer;另一個一次性場景你懶得建檔,直接用 --agents 傳一段 JSON 定義一個只做 code review 的 reviewer 代理,跑完就算。
+
+---
+
 ## 安全模式 --safe-mode / --bare 排錯
 
 **指令怎麼下(範例)**
@@ -497,6 +643,38 @@ claude --teammate-mode tmux
 
 **使用情境範例**
 你在用 agent team 同時跑多個隊友代理,想把每個隊友拆到獨立的 tmux pane 方便分別盯著,於是啟動時加 --teammate-mode tmux。
+
+---
+
+## 維運子命令 (update / install / auth / setup-token / doctor)
+
+**指令怎麼下(範例)**
+```
+# 更新到最新版本
+claude update
+
+# 安裝或重裝原生二進位檔(可指定版本、stable 或 latest)
+claude install stable
+claude install 2.1.118
+
+# 登入 / 登出 / 查驗證狀態(status 預設輸出 JSON,--text 給人讀)
+claude auth login
+claude auth login --console
+claude auth logout
+claude auth status --text
+
+# 為 CI 與腳本產生長效 OAuth token(印在終端不會儲存,需訂閱)
+claude setup-token
+
+# 診斷安裝、設定、MCP 與連線問題(也可在 Claude 內輸入 /doctor)
+claude doctor
+```
+
+**使用情境大綱**
+一組維運與帳號管理子命令:update 升級到最新版;install 安裝或重裝原生二進位檔(可帶版本號或 stable / latest);auth login|logout|status 管理 Anthropic 帳號登入(login 可加 --console 走 Console API 計費,status 預設輸出 JSON、加 --text 給人讀,登入回傳 0、未登入回傳 1);setup-token 為 CI 與腳本產生長效 OAuth token(只印不存、需訂閱);doctor 一次檢查安裝、設定、MCP 與連線等問題(進到 Claude 內也可用 /doctor)。
+
+**使用情境範例**
+某次升級後 Claude 行為怪怪的,你先 claude doctor 跑一輪診斷看是不是設定或 MCP 出問題;確認要更新就 claude update;另外為了讓夜間排程能免互動驗證,你用 claude setup-token 產一個長效 token 設進 CI 環境變數,再用 claude auth status --text 確認登入狀態正常。
 
 ---
 
@@ -720,6 +898,48 @@ Shift+Enter
 
 **使用情境範例**
 你要貼一段帶換行的需求說明又不想中途送出,在 Windows Terminal 用 Shift+Enter 分行;換到 VS Code 整合終端機發現 Shift+Enter 沒作用,先跑一次 /terminal-setup 安裝綁定就好了。
+
+---
+
+## 編輯器、重畫、任務清單與貼圖快捷鍵 (Ctrl+G / Ctrl+L / Ctrl+T / Ctrl+V)
+
+**指令怎麼下(範例)**
+```
+# 用預設外部編輯器編輯目前提示(等效的 readline 原生綁定是 Ctrl+X Ctrl+E)
+Ctrl+G
+
+# 強制整個終端重畫(畫面花掉或半空白時用,保留輸入與對話)
+Ctrl+L
+
+# 切換任務清單顯示(在終端狀態區顯示待辦/進行中/完成,最多顯示 5 筆)
+Ctrl+T
+
+# 從剪貼簿貼上圖片,插入 [Image #N] 標記;Windows/WSL 用 Alt+V
+Ctrl+V
+Alt+V
+```
+
+**使用情境大綱**
+一組互動模式的實用快捷鍵:Ctrl+G(或 readline 原生的 Ctrl+X Ctrl+E)把目前提示丟到預設外部編輯器編輯;Ctrl+L 強制整個終端重畫,在畫面花掉或變半空白時救援,輸入與對話都會保留;Ctrl+T 切換終端狀態區的任務清單(一次最多顯示 5 筆);Ctrl+V 從剪貼簿貼圖並插入 [Image #N] 標記,Windows 與 WSL 若 Ctrl+V 被終端攔截就改用 Alt+V。
+
+**使用情境範例**
+你要打一段很長的提示,在小小的輸入框改很痛苦,按 Ctrl+G 用慣用的外部編輯器寫完存檔帶回;跑到一半畫面被某個輸出弄花了,按 Ctrl+L 重畫救回;想盯著 Claude 多步任務的進度就按 Ctrl+T 開任務清單;要貼一張錯誤畫面截圖,在 Windows Terminal 按 Alt+V 把圖貼進提示再描述問題。
+
+---
+
+## 停止所有背景子代理 (Ctrl+X Ctrl+K)
+
+**指令怎麼下(範例)**
+```
+# 停止本工作階段中所有執行中的背景子代理(3 秒內按兩次確認)
+Ctrl+X Ctrl+K
+```
+
+**使用情境大綱**
+Ctrl+X Ctrl+K 一次停掉本工作階段裡所有執行中的背景子代理;為避免誤觸,需在 3 秒內按兩次確認。當你同時派了多個背景子代理在跑、想全部喊停時用這個比逐一停掉快。
+
+**使用情境範例**
+你讓 Claude 在背景同時派了好幾個子代理去查不同檔案,中途發現方向整個錯了不想等它們跑完,於是 3 秒內連按兩次 Ctrl+X Ctrl+K 把這批背景子代理一次全停,重新規劃再來。
 
 ---
 

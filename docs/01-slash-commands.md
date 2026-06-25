@@ -292,10 +292,10 @@
 ```
 
 **使用情境大綱**
-複製最後一則助理回應到剪貼簿;傳數字 N 複製倒數第 N 則;有程式碼區塊時出現挑選器。
+複製最後一則助理回應到剪貼簿;傳數字 N 複製倒數第 N 則;有程式碼區塊時出現挑選器。在挑選器按 w 可把選取內容寫到檔案而非剪貼簿,SSH 連線下特別實用。
 
 **使用情境範例**
-想把 Claude 剛回的內容貼到別處,輸入 /copy;要倒數第二則就 /copy 2。
+想把 Claude 剛回的內容貼到別處,輸入 /copy;要倒數第二則就 /copy 2;透過 SSH 沒有共用剪貼簿時,在挑選器按 w 寫到檔案。
 
 ---
 
@@ -416,10 +416,10 @@
 ```
 
 **使用情境大綱**
-開啟設定介面調整主題、模型、輸出風格等;v2.1.181+ 可直接傳 key=value 設定。別名 /settings。
+開啟設定介面調整主題、模型、輸出風格等。v2.1.181 起可直接傳 key=value 設定(例 /config thinking=false),不必開介面;v2.1.182 起再支援具名簡寫鍵,如 /config theme=dark、/config model=sonnet。key=value 形式在非互動模式(-p)與 Remote Control 也可用。跑 /config --help 可列出所有可設定的 key。別名 /settings。
 
 **使用情境範例**
-想直接把主題改成深色不開介面,輸入 /config theme=dark。
+想直接把主題改成深色不開介面,輸入 /config theme=dark(具名簡寫鍵需 v2.1.182 起)。
 
 ---
 
@@ -479,10 +479,10 @@
 ```
 
 **使用情境大綱**
-設定本次 session 的提示列顏色(red/blue/green 等),default 重設,無參數隨機。
+設定本次 session 的提示列顏色,完整八色為 red、blue、green、yellow、purple、orange、pink、cyan;default 重設,無參數隨機。連著 Remote Control 時,顏色會同步到 claude.ai/code。
 
 **使用情境範例**
-同時開多個終端機想用顏色區分這個 session,輸入 /color blue。
+同時開多個終端機想用顏色區分這個 session,輸入 /color blue;若已開遠端控制,同樣顏色會出現在 claude.ai/code 上。
 
 ---
 
@@ -667,10 +667,10 @@
 ```
 
 **使用情境大綱**
-啟用或關閉顧問工具,讓第二個模型在關鍵時刻提供建議。
+啟用或關閉顧問工具,讓第二個模型在關鍵時刻提供建議。接受 opus、sonnet、fable(fable 需 v2.1.170 起)或完整 model ID;無參數則開挑選器。需 v2.1.98 起。
 
 **使用情境範例**
-處理棘手重構時想要一個副模型在關鍵步驟給意見,輸入 /advisor opus 開啟;不需要時 /advisor off 關掉。
+處理棘手重構時想要一個副模型在關鍵步驟給意見,輸入 /advisor opus 開啟;想用 fable 就 /advisor fable;不確定要哪個直接 /advisor 開挑選器;不需要時 /advisor off 關掉。
 
 ---
 
@@ -803,10 +803,10 @@
 ```
 
 **使用情境大綱**
-本次 session 想讓 Claude 存取目前專案以外的其他資料夾時用。
+本次 session 想讓 Claude 存取目前專案以外的其他資料夾時用。要注意加入的目錄大多數 .claude/ 設定不會被探索;之後也可從該目錄用 --continue 或 --resume 回復這個 session。
 
 **使用情境範例**
-你在 A 專案開 Claude,但需要同時參考隔壁的共用程式庫,輸入 /add-dir 把那個資料夾加進來。
+你在 A 專案開 Claude,但需要同時參考隔壁的共用程式庫,輸入 /add-dir 把那個資料夾加進來;若想之後從那個目錄續接,可用 --continue 或 --resume。
 
 ---
 
@@ -1685,7 +1685,7 @@ Claude Code 吃記憶體很兇想診斷,輸入 /heapdump 產出快照。
 ```
 
 **使用情境大綱**
-官方文件中 /usage-credits 的前身舊名稱。撞到用量上限想繼續工作時,設定額外付費用量額度。新版已更名為 /usage-credits,舊 token 在部分版本仍可辨識。
+官方文件中 /usage-credits 的前身舊名稱。撞到用量上限想繼續工作時,設定額外付費用量額度。新版已更名為 /usage-credits。
 
 **使用情境範例**
 在較舊版本的 Claude Code 跑到當期用量上限,輸入 /extra-usage 開啟額外用量(credits)設定畫面,啟用後即可超過原本額度繼續使用;新版請改用 /usage-credits。
@@ -1789,13 +1789,14 @@ Claude Code 吃記憶體很兇想診斷,輸入 /heapdump 產出快照。
 ```
 /claude-api
 /claude-api migrate
+/claude-api managed-agents-onboard
 ```
 
 **使用情境大綱**
-載入你專案語言的 Claude API 參考(tool use、streaming、batches 等);也會在程式碼 import anthropic 時自動觸發。migrate 可升級既有 API 程式碼到新模型。
+載入你專案語言的 Claude API 參考(tool use、streaming、batches 等);也會在程式碼 import anthropic 時自動觸發。migrate 可升級既有 API 程式碼到新模型;managed-agents-onboard 則開一段互動式導引,從零建立一個 Managed Agent。
 
 **使用情境範例**
-要把舊的 Claude API 程式碼升到新模型,輸入 /claude-api migrate,它會問要掃哪些檔、改成哪個模型。
+要把舊的 Claude API 程式碼升到新模型,輸入 /claude-api migrate,它會問要掃哪些檔、改成哪個模型;想從零建立 Managed Agent 就輸入 /claude-api managed-agents-onboard 走互動式流程。
 
 ---
 

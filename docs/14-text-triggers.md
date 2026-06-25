@@ -110,6 +110,7 @@ ultracode 幫我把這個 repo 的測試全部跑過、修掉壞掉的、再寫�
 ```
 
 **使用情境大綱**
+(此為本 build/環境的功能或 bundled skill 行為,公開官方文件未收錄。)
 ultracode 是 Claude Code 的設定值(等同 xhigh 推理 + 自動 Workflow 編排)。在對話中當關鍵字打出,會讓 Claude 啟動多代理編排,把一個大任務拆成多個子代理平行/串接執行。也可用 /effort ultracode 設成本 session 預設。
 
 **使用情境範例**
@@ -127,6 +128,7 @@ ultracode 是 Claude Code 的設定值(等同 xhigh 推理 + 自動 Workflow 編
 ```
 
 **使用情境大綱**
+(此為本 build/環境的功能或 bundled skill 行為,公開官方文件未收錄。)
 撰寫或修改會呼叫 Claude API / Anthropic SDK 的程式時,Claude 自動把模型 ID、串流、tool use、pricing 等正確參考材料拉進上下文,避免憑記憶亂答。
 
 **使用情境範例**
@@ -144,6 +146,7 @@ Claude Code 有哪些非斜線的觸發機制?
 ```
 
 **使用情境大綱**
+(此為本 build/環境的功能或 bundled skill 行為,公開官方文件未收錄。)
 想問 Claude Code 本身的功能、用法、設定時,系統判斷後會自動派 claude-code-guide 子代理去查文件回答,而非用主模型憑記憶猜。
 
 **使用情境範例**
@@ -165,6 +168,7 @@ Claude Code 有哪些非斜線的觸發機制?
 ```
 
 **使用情境大綱**
+(此為本 build/環境的功能或 bundled skill 行為,公開官方文件未收錄。)
 請求牽涉全庫搜尋/盤點時系統自動派 Explore 平行掃描;任務複雜、需先擬步驟時自動派 Plan 先產出計畫。
 
 **使用情境範例**
@@ -190,6 +194,30 @@ Claude Code 有哪些非斜線的觸發機制?
 
 **使用情境範例**
 怕一次讀太多檔塞爆主脈絡,說「派一個子代理去摸清楚付款模組怎麼處理退款」;或系統常把功能問題用主模型回答,你就寫「用 claude-code-guide 回答」強制走專用代理。
+
+---
+
+## /btw 側邊提問:不污染對話歷史的快速問答
+
+**指令怎麼下(範例)**
+```
+用 /btw 接一個關於目前工作的快速問題,問答只出現在可關閉的 overlay,不會進入對話歷史:
+/btw 剛剛那個設定檔叫什麼名字?
+/btw 你前面為什麼選那個做法?
+
+overlay 出現答案後可按:
+- Space / Enter / Esc 關閉答案回到輸入列
+- Up / Down 捲動答案
+- c 把答案以原始 Markdown 複製到剪貼簿
+- f fork 成新 session(帶入母對話與這則問答,續問可用完整工具)
+- x 清掉上方先前的 /btw 問答清單
+```
+
+**使用情境大綱**
+想在不打斷主任務、也不弄髒對話脈絡的前提下,針對「Claude 這個 session 已經知道的事」快速問一句。/btw 看得到完整對話脈絡但沒有工具(不能讀檔、跑指令、搜尋),Claude 工作中也能用,它在獨立通道回答不會打斷主回合。
+
+**使用情境範例**
+Claude 正在跑一個長任務,你想起忘了它剛讀的設定檔名,打「/btw 那個設定檔叫什麼」直接在 overlay 得到答案,看完按 Esc 關掉,主任務照跑;要把這條岔題展開深究就在 overlay 按 f fork 成新 session。
 
 ---
 
@@ -224,6 +252,89 @@ Claude Code 有哪些非斜線的觸發機制?
 
 **使用情境範例**
 你要它分析數百行錯誤 log,整段貼進去,Claude Code 自動收成一個折疊區塊當上下文,你只要補一句「找出根因」。
+
+---
+
+## Ctrl+C:中斷執行 / 清空輸入 / 離開(核心中斷鍵)
+
+**指令怎麼下(範例)**
+```
+執行中(Claude 正在回應或跑工具):按一次 Ctrl+C 中斷當前操作。
+空閒時(沒有東西在跑):
+- 輸入列有文字 -> 第一次按 Ctrl+C 清空輸入。
+- 輸入列已空(或已清空後)-> 再按一次 Ctrl+C 離開 Claude Code。
+```
+
+**使用情境大綱**
+Ctrl+C 是核心的中斷/離開鍵:有任務在跑就先打斷;沒任務在跑時,第一下清掉手上輸入、第二下退出 Claude Code。
+
+**使用情境範例**
+Claude 跑歪了一個指令,按 Ctrl+C 立刻喊停;事情都做完、輸入列也空了,連按兩次 Ctrl+C 收工離開。
+
+---
+
+## Ctrl+D:送出 EOF 離開 session
+
+**指令怎麼下(範例)**
+```
+在輸入列(通常為空)按 Ctrl+D 送出 EOF 訊號,直接離開 Claude Code session。
+```
+
+**使用情境大綱**
+習慣用 shell EOF 慣例收尾的人,可用 Ctrl+D 結束 session,等同退出 Claude Code。
+
+**使用情境範例**
+一輪工作做完,直接按 Ctrl+D 關掉這個 session,不必另外打離開指令。
+
+---
+
+## readline 文字編輯鍵:行內游標移動與刪除
+
+**指令怎麼下(範例)**
+```
+游標移動:
+Ctrl+A 移到(當前邏輯行的)行首
+Ctrl+E 移到行尾
+Alt+B 往前移一個詞、Alt+F 往後移一個詞
+
+刪除(刪掉的文字會暫存,可貼回):
+Ctrl+K 刪到行尾
+Ctrl+U 刪到行首(多行輸入可重複按跨行清除;macOS 上 Cmd+Backspace 也對映此鍵)
+Ctrl+W 刪掉前一個詞(Windows 上 Ctrl+Backspace 同效)
+
+貼回 / 循環:
+Ctrl+Y 貼回剛才用 Ctrl+K / Ctrl+U / Ctrl+W 刪掉的文字
+Alt+Y 在 Ctrl+Y 之後按,循環取用先前刪除過的歷史文字
+
+備註:Alt+B / Alt+F / Alt+Y 在 macOS 需先把 Option 設為 Meta。
+```
+
+**使用情境大綱**
+不靠滑鼠,用 readline 慣用鍵在輸入列快速移動游標、整段刪改與貼回,適合改長 prompt。
+
+**使用情境範例**
+一段 prompt 開頭打錯,按 Ctrl+A 跳行首、Ctrl+K 把整行刪到尾重打;誤刪了一段又想救回,按 Ctrl+Y 貼回,再按 Alt+Y 換成更早刪掉的那段。
+
+---
+
+## 貼上圖片:Windows / WSL 用 Alt+V
+
+**指令怎麼下(範例)**
+```
+從剪貼簿貼入圖片,貼上後會在游標處插入一個 [Image #N] 標記,可在 prompt 中按位置引用:
+- Windows / WSL:用 Alt+V(若終端機攔截了 Ctrl+V,改用 Alt+V;WSL 兩者皆有綁定)。
+- iTerm2(macOS):Cmd+V。
+- 其他情況:Ctrl+V。
+範例:
+(Alt+V 貼上一張截圖,出現 [Image #1])
+[Image #1] 這個錯誤畫面該怎麼修?
+```
+
+**使用情境大綱**
+在 Windows / WSL 上貼圖時,Ctrl+V 常被終端機吃掉,改用 Alt+V 才貼得進去;貼入後以 [Image #N] 在文字中精準引用某張圖。
+
+**使用情境範例**
+你在 Windows Terminal 截了張報錯畫面,Ctrl+V 沒反應,改按 Alt+V 插入 [Image #1],再打「[Image #1] 這個 stack trace 指向哪個檔」讓 Claude 對著該圖回答。
 
 ---
 
@@ -300,6 +411,10 @@ Alt+T(macOS Option+T):即時開關 extended thinking(對 Fable 5 無效,它一�
 Alt+P(macOS Option+P):切換目前 session 的模型
 Alt+O(macOS Option+O):開關 fast mode
 三者都不會清掉你正在打的 prompt。
+
+macOS 的 Option as Meta 區分:
+- 自 v2.1.132 起,Alt+T(Option+T)在 macOS 不需把終端機的 Option 設為 Meta 即可生效。
+- Alt+P(Option+P)、Alt+O(Option+O)在 macOS 仍需先把 Option 設為 Meta(iTerm2 設 Esc+、Apple Terminal 勾 Use Option as Meta Key、VS Code 設 terminal.integrated.macOptionIsMeta=true)。
 ```
 
 **使用情境大綱**
