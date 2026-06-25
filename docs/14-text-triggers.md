@@ -86,7 +86,7 @@ Claude 又一次用了錯的縮排,你直接打「# 一律用 2 空格縮排」,
 **指令怎麼下(範例)**
 ```
 在一般提示句中夾帶關鍵字,可逐級加大延伸思考(thinking)預算,程度由弱到強:
-think < think hard(別名 megathink,約 10K token)< think harder < ultrathink(最高)
+think < think hard(別名 megathink,約 10K token)< think harder ≈ ultrathink(最高層級,約 32K token)
 範例(直接寫進提示):
 重構這個模組,先 think harder 把邊界情況想清楚再動手
 ultrathink:這個競態條件要怎麼根治

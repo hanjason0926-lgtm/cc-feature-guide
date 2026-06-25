@@ -44,10 +44,10 @@ Claude Code 行為的總開關設定檔,分三層優先序(本地 > 專案 > 使
 # 在 Claude Code 對話中輸入,開啟設定選單
 /config
 
-# 較新版本支援:不開選單直接設單一項
-claude /config verbose=true
-claude /config model="haiku"
-claude /config autoUpdatesChannel="stable"
+# v2.1.181+ 可在 session 內不開選單直接設單一項(key=value 也可用於 -p 非互動模式)
+/config verbose=true
+/config model="haiku"
+/config autoUpdatesChannel="stable"
 ```
 
 **使用情境大綱**
@@ -125,7 +125,7 @@ claude --effort high
 # 環境變數(優先序最高)
 $env:CLAUDE_CODE_EFFORT_LEVEL = "high"; claude
 
-# settings.json(max/ultracode 不接受)
+# settings.json 的 effortLevel(max 為 session-only 不接受;ultracode 非獨立等級,回報為 xhigh)
 { "effortLevel": "high" }
 ```
 

@@ -21,14 +21,14 @@
   }
 }
 
-# PreToolUse 屬於 permission-only 事件:不支援用 exit 2 阻擋
-# 要擋工具請 exit 0 並印出 JSON,permissionDecision 設 deny:
+# PreToolUse 可用 exit 2 阻擋工具(stderr 回饋給 Claude),但官方建議用 exit 0 + JSON 做更細控制
+# 要擋工具就 exit 0 並印出 JSON,permissionDecision 設 deny:
 # {"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"理由"}}
 # 同樣方式可回 allow / ask / defer(詳見後面 permissionDecision 區塊)
 ```
 
 **使用情境大綱**
-在工具(Bash、Edit、Write 等)真正執行前先攔截檢查。PreToolUse 是 permission-only 事件,不靠 exit 2 阻擋,而是 exit 0 印出 JSON 用 permissionDecision 決定 allow/deny/ask/defer,是擋危險操作最關鍵的事件。
+在工具(Bash、Edit、Write 等)真正執行前先攔截檢查。PreToolUse 可用 exit 2 阻擋(stderr 回饋給 Claude),但官方建議改用 exit 0 印出 JSON、以 permissionDecision 決定 allow/deny/ask/defer 做更細控制,是擋危險操作最關鍵的事件。
 
 **使用情境範例**
 DBA 怕 Claude 在生產機亂下 Bash。設一個 PreToolUse + matcher "Bash" 的掛勾,腳本解析 tool_input.command,看到含 DROP TABLE 或 rm -rf 就 exit 0 並印出 permissionDecision deny 擋下,Claude 收到理由後改用唯讀查詢。要注意掛勾並非硬性強制(設計上 fail open,例如指令無法解析時掛勾仍會放行),不保證百分百硬擋;真要鎖死不可繞過的規則,請改用權限系統(permissions)而非只靠掛勾。
@@ -127,7 +127,7 @@ Claude 想跑 npm test,但你的專案實際指令是 npm run lint。設 PreTool
 Claude 每次跑完一輪回應就觸發,最常拿來做「完成通知」,也能用來檢查任務是否真的完成、沒做完就逼它繼續。
 
 **使用情境範例**
-你開了長任務切去做別的事。設一個 Stop 掛勾,跑完就用 PowerShell 跳 MessageBox 提醒你回來看。進階一點可改用 type prompt 的 Stop 掛勾,讓小模型判斷待辦是否全部完成,回 {"ok":false,"reason":"還有測試沒跑"} 時 Claude 會自動繼續工作。
+你開了長任務切去做別的事。設一個 Stop 掛勾,跑完就用 PowerShell 跳 MessageBox 提醒你回來看。進階一點可改用 type prompt 的 Stop 掛勾,讓小模型判斷待辦是否全部完成,回頂層 {"decision":"block","reason":"還有測試沒跑"} 時 Claude 會自動繼續工作。
 
 ---
 
@@ -359,7 +359,7 @@ Claude Code 發出通知時觸發(例如要你批准權限、或閒置等你輸�
 # PostToolUseFailure:工具呼叫「失敗」後觸發(工具已執行,無法擋),適合清理/記錄
 # PostToolBatch:一整批平行工具呼叫都結束、下一次 model call 之前觸發
 #   可擋(decision block 或 exit 2),會在下一輪模型呼叫前中止代理迴圈
-# PermissionRequest:與 PreToolUse 同屬 permission-only 事件,用 JSON decision 控制
+# PermissionRequest:permission-only 事件,只用 JSON decision 控制(PreToolUse 則 exit 2 或 JSON 兩種皆可)
 # PermissionDenied:工具被自動分類器拒絕後觸發(無法擋),回 {"retry":true} 可讓模型重試
 # SubagentStart:子代理被建立時觸發(無法擋),matcher 可填 general-purpose / Explore / Plan / 自訂代理名
 ```
@@ -580,7 +580,7 @@ command 掛勾有兩種寫法:有 args 走 exec form 直接 spawn(免 shell 引�
         "hooks": [
           {
             "type": "prompt",
-            "prompt": "Check if all tasks are complete. If not, respond with {\"ok\": false, \"reason\": \"what remains\"}."
+            "prompt": "Check if all tasks are complete. If not, block and explain what remains."
           }
         ]
       }
@@ -595,7 +595,7 @@ command 掛勾有兩種寫法:有 args 走 exec form 直接 spawn(免 shell 引�
   "timeout": 120
 }
 
-# prompt 預設用較快的小模型,可用 model 欄位指定模型;回 {"ok":true/false,"reason":"..."}
+# prompt 預設用較快的小模型,可用 model 欄位指定模型;要阻擋就回頂層 {"decision":"block","reason":"..."}
 # agent 可動用工具(Read/Grep/Glob)、預設 timeout 60 秒,屬實驗性功能可能變動
 ```
 
@@ -603,7 +603,7 @@ command 掛勾有兩種寫法:有 args 走 exec form 直接 spawn(免 shell 引�
 不想寫死規則、需要判斷力時,用 type prompt(單輪小模型判斷)或 type agent(可讀檔跑指令的多輪驗證)代替 shell 腳本。
 
 **使用情境範例**
-你希望 Claude 不要還沒跑測試就說做完了。設 Stop 事件用 type agent 掛勾,prompt 要它實際跑測試套件確認全綠;沒過就回 {"ok":false,"reason":"3 個測試失敗"},Claude 收到後會繼續修而不會提早停。單純看 hook 輸入就能判斷的情況則用較省的 type prompt。
+你希望 Claude 不要還沒跑測試就說做完了。設 Stop 事件用 type agent 掛勾,prompt 要它實際跑測試套件確認全綠;沒過就回頂層 {"decision":"block","reason":"3 個測試失敗"},Claude 收到後會繼續修而不會提早停。單純看 hook 輸入就能判斷的情況則用較省的 type prompt。
 
 ---
 

@@ -439,7 +439,7 @@
 
 ---
 
-## /update-config 更新設定
+## /update-config 更新設定 (Skill)
 
 **指令怎麼下(範例)**
 ```
@@ -563,7 +563,7 @@
 
 ---
 
-## /keybindings-help 快捷鍵說明
+## /keybindings-help 快捷鍵說明 (Skill)
 
 **指令怎麼下(範例)**
 ```
