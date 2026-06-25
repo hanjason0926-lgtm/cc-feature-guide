@@ -13,7 +13,7 @@
 
 | 編號 | 文件 | 中文標題 | 功能數 |
 |:---:|:---|:---|:---:|
-| 01 | [docs/01-slash-commands.md](docs/01-slash-commands.md) | 內建斜線指令 (Slash Commands) | 37 |
+| 01 | [docs/01-slash-commands.md](docs/01-slash-commands.md) | 內建斜線指令 (Slash Commands) | 124 |
 | 02 | [docs/02-subagents.md](docs/02-subagents.md) | 子代理與 Agent 類型 (Subagents) | 15 |
 | 03 | [docs/03-agent-teams.md](docs/03-agent-teams.md) | Agent Teams 多隊友協作 | 15 |
 | 04 | [docs/04-skills.md](docs/04-skills.md) | Skills 技能 | 14 |
@@ -26,6 +26,7 @@
 | 11 | [docs/11-workflows.md](docs/11-workflows.md) | Workflow 多代理編排 | 13 |
 | 12 | [docs/12-config-statusline.md](docs/12-config-statusline.md) | 設定 / 狀態列 / 輸出風格 / 快捷鍵 | 16 |
 | 13 | [docs/13-cli-ide.md](docs/13-cli-ide.md) | CLI 啟動旗標與 IDE 整合 | 33 |
+| 14 | [docs/14-text-triggers.md](docs/14-text-triggers.md) | 非斜線觸發:前綴、關鍵字與快捷鍵 | 27 |
 
 ## 怎麼用
 
