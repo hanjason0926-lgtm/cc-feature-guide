@@ -13,10 +13,10 @@
 
 | 編號 | 文件 | 中文標題 | 功能數 |
 |:---:|:---|:---|:---:|
-| 01 | [docs/01-slash-commands.md](docs/01-slash-commands.md) | 內建斜線指令 (Slash Commands) | 124 |
+| 01 | [docs/01-slash-commands.md](docs/01-slash-commands.md) | 內建斜線指令 (Slash Commands) | 123 |
 | 02 | [docs/02-subagents.md](docs/02-subagents.md) | 子代理與 Agent 類型 (Subagents) | 24 |
 | 03 | [docs/03-agent-teams.md](docs/03-agent-teams.md) | Agent Teams 多隊友協作 | 21 |
-| 04 | [docs/04-skills.md](docs/04-skills.md) | Skills 技能 | 20 |
+| 04 | [docs/04-skills.md](docs/04-skills.md) | Skills 技能 | 21 |
 | 05 | [docs/05-hooks.md](docs/05-hooks.md) | Hooks 事件掛勾 | 23 |
 | 06 | [docs/06-mcp.md](docs/06-mcp.md) | MCP Server 整合 | 25 |
 | 07 | [docs/07-artifacts.md](docs/07-artifacts.md) | Artifacts 視覺化頁面 | 17 |

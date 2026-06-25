@@ -405,6 +405,32 @@ allowed-tools 在技能啟用時授權清單內工具免逐次核准(不限制�
 
 ---
 
+## frontmatter hooks 欄位(綁定技能生命週期的掛勾)
+
+**指令怎麼下(範例)**
+```
+# 在技能 SKILL.md 的 frontmatter 加 hooks 欄位,掛勾只在此技能啟用期間生效:
+# ---
+# name: deploy
+# description: Deploy the app
+# hooks:
+#   PreToolUse:
+#     - matcher: Bash
+#       hooks:
+#         - type: command
+#           command: ./.claude/hooks/guard.ps1
+# ---
+# 設定格式與 settings.json 的 hooks 相同,詳見 05-hooks.md 與官方 hooks 文件
+```
+
+**使用情境大綱**
+官方 frontmatter 支援 hooks 欄位,可把掛勾的生命週期綁定到「這個技能」:技能啟用時掛勾生效、結束就解除,不必寫進全域 settings.json。格式與一般 hooks 相同。
+
+**使用情境範例**
+你有個 /deploy 技能,只想在它執行期間擋掉危險的 Bash。把 PreToolUse 掛勾直接寫進該技能 frontmatter 的 hooks 欄位,平時不影響其他工作,一觸發 /deploy 才套用這層防護。
+
+---
+
 ## 從設定覆寫技能可見度(skillOverrides)
 
 **指令怎麼下(範例)**

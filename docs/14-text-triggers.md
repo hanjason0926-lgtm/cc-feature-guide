@@ -81,23 +81,22 @@ Claude 又一次用了錯的縮排,你直接打「# 一律用 2 空格縮排」,
 
 ---
 
-## 延伸思考關鍵字:think / think hard / think harder / ultrathink
+## ultrathink 關鍵字(單回合加深推理)
 
 **指令怎麼下(範例)**
 ```
-在一般提示句中夾帶關鍵字,可逐級加大延伸思考(thinking)預算,程度由弱到強:
-think < think hard(別名 megathink,約 10K token)< think harder ≈ ultrathink(最高層級,約 32K token)
-範例(直接寫進提示):
-重構這個模組,先 think harder 把邊界情況想清楚再動手
-ultrathink:這個競態條件要怎麼根治
-備註:這些關鍵字僅在 Claude Code 終端機/CLI 生效;不想觸發時可用 Alt+T 關閉延伸思考。
+在提示句的任意位置寫入 ultrathink,即可請 Claude 在「這一回合」加深推理(不改變 session 的 effort 設定):
+ultrathink 這個競態條件要怎麼根治
+重構這個模組,先 ultrathink 把邊界情況想清楚再動手
+重點:目前 Claude Code 只辨識 ultrathink 這一個關鍵字;think、think hard、think more 等字會被當成普通提示文字,不會被辨識為關鍵字。
+要持續調整推理深度請改用 /effort 或 Alt+T(切換延伸思考);也可直接在提示或 CLAUDE.md 寫「多想一點/少想一點」,模型會在現有 effort 內回應。
 ```
 
 **使用情境大綱**
-遇到難題、需要更深推理(架構決策、tricky bug、多檔牽動)時,用關鍵字一鍵拉高思考深度,不必開設定。
+遇到難題、需要更深推理(架構決策、tricky bug、多檔牽動)時,在該回合的提示加 ultrathink 一鍵加深;它只加一段 in-context 指示,送到 API 的 effort 等級不變。
 
 **使用情境範例**
-排查一個間歇性的競態條件,你在提示開頭加「ultrathink」,Claude 用最高思考預算把可能的時序與鎖路徑都推演一遍再給結論。
+排查一個間歇性的競態條件,你在提示寫「ultrathink 這個 race condition 怎麼根治」,Claude 該回合做更深推演;若想整個 session 都更用力,改用 /effort high 或按 Alt+T,而不是打 think hard(那不會被辨識)。
 
 ---
 
@@ -558,19 +557,19 @@ NORMAL 模式打 / 等同 Ctrl+R 反向搜尋歷史
 
 ---
 
-## (常見誤解澄清)think 是關鍵字,不是 /think 斜線指令
+## (常見誤解澄清)只有 ultrathink 是關鍵字,think / think hard 不是
 
 **指令怎麼下(範例)**
 ```
-錯誤期待:以為要單獨打一行 think,或以為有 /think 斜線指令
-正確做法:think / think hard / think harder / ultrathink 是夾在自然語言提問中的強度關鍵字,直接寫在句子裡即可,例如「ultrathink 重新設計架構」
+錯誤期待:以為 think / think hard / think harder 也會像 ultrathink 一樣調高思考,或以為有 /think 斜線指令。
+正確做法:目前只有 ultrathink 被辨識為關鍵字(寫在提示任意位置即可,例「ultrathink 重新設計架構」);think、think hard、think more 只是普通文字,不會觸發加深推理。要調深淺改用 /effort 或 Alt+T;也沒有 /think 斜線指令。
 ```
 
 **使用情境大綱**
-釐清思考強度關鍵字的用法:它們是混在提問句裡的關鍵字,不是斜線指令,也不需單獨成行。
+釐清兩個常見誤會:一是以為 think 系列字都是關鍵字(其實只有 ultrathink 是),二是以為有 /think 斜線指令(沒有)。
 
 **使用情境範例**
-有人去打 /think 找不到而困惑;其實只要在正常提問裡放入 think 系列關鍵字(如句中寫 think harder)就會調高思考預算。
+有人打 /think 找不到、或在句中寫 think hard 期待更深推理卻沒效果。正解:單回合加深就用 ultrathink,要整體調整就用 /effort 或 Alt+T。
 
 ---
 
