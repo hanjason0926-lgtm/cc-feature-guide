@@ -19,7 +19,7 @@
 | 04 | [docs/04-skills.md](docs/04-skills.md) | Skills 技能 | 21 |
 | 05 | [docs/05-hooks.md](docs/05-hooks.md) | Hooks 事件掛勾 | 23 |
 | 06 | [docs/06-mcp.md](docs/06-mcp.md) | MCP Server 整合 | 25 |
-| 07 | [docs/07-artifacts.md](docs/07-artifacts.md) | Artifacts 視覺化頁面 | 17 |
+| 07 | [docs/07-artifacts.md](docs/07-artifacts.md) | Artifacts 視覺化頁面 | 16 |
 | 08 | [docs/08-memory.md](docs/08-memory.md) | 記憶與 CLAUDE.md | 16 |
 | 09 | [docs/09-plan-permissions.md](docs/09-plan-permissions.md) | Plan 模式與權限模式 | 14 |
 | 10 | [docs/10-background-loop-schedule.md](docs/10-background-loop-schedule.md) | 背景任務 / Loop / 排程 | 24 |

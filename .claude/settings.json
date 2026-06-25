@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"D:/git_project/cc-feature-guide/.claude/checks/verify-docs.ps1\""
+          }
+        ]
+      }
+    ]
+  }
+}
